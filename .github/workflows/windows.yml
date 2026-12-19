@@ -82,11 +82,17 @@ jobs:
             echo "Repository is private. Public release postponed."
             exit 0
           fi
-          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' Cargo.toml)
-          test -n "$version"
+          version=$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$version"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $tag already exists."
+            draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+            if [ "$draft" = "true" ]; then
+              gh release upload "$tag" release/Lintas-Klip-Setup.exe release/auto-uploader.exe --repo "$GITHUB_REPOSITORY" --clobber
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+            else
+              echo "Release $tag already exists."
+            fi
             exit 0
           fi
           gh release create "$tag" release/Lintas-Klip-Setup.exe release/auto-uploader.exe \
