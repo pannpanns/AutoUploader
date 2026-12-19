@@ -1,0 +1,4 @@
+/target/
+.env
+*.pem
+client_secret*.json
