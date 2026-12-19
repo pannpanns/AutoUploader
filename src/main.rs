@@ -37,6 +37,7 @@ struct Saved {
 struct Session {
     saved: Saved,
     storage: PathBuf,
+    file_revision: u64,
     tokens: [String; 2],
     connecting: [bool; 2],
     auth_notes: [String; 2],
@@ -55,7 +56,7 @@ impl Session {
                 *state = State::Unknown("Periksa akun tujuan sebelum mengirim ulang.".into());
             }
         }
-        Self { saved, storage, tokens: Default::default(), connecting: [false; 2], auth_notes: Default::default(),
+        Self { saved, storage, file_revision: 0, tokens: Default::default(), connecting: [false; 2], auth_notes: Default::default(),
             checking: false, updating: false, update_ready: None, update_note: String::new() }
     }
 
@@ -84,6 +85,7 @@ impl Session {
         }
         let title = path.file_stem().unwrap_or_default().to_string_lossy().chars().take(100).collect();
         self.saved.work = Some(Work { path, title, description: String::new(), privacy: "private".into(), kids: false });
+        self.file_revision += 1;
         self.save();
         Ok(())
     }
@@ -104,7 +106,7 @@ fn snapshot(app: Managed<'_, Shared>) -> serde_json::Value {
         "title": work.title, "description": work.description, "privacy": work.privacy, "kids": work.kids,
     }));
     serde_json::json!({
-        "file": file, "states": s.saved.states, "checking":s.checking, "busy": s.busy(),
+        "file": file, "fileRevision":s.file_revision, "states": s.saved.states, "checking":s.checking, "busy": s.busy(),
         "connected": s.tokens.iter().map(|token| !token.is_empty()).collect::<Vec<_>>(),
         "connecting": s.connecting, "authNotes":s.auth_notes,
         "googleConfigured":s.saved.settings.google.as_ref().is_some_and(|path| path.is_file()),
@@ -122,10 +124,30 @@ async fn choose_video(app: Managed<'_, Shared>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn preview_source(app: Managed<'_, Shared>, handle: tauri::AppHandle, revision: u64) -> Result<String, String> {
+    let session = app.lock().unwrap();
+    if revision != session.file_revision { return Err("Pilihan video sudah berubah.".into()); }
+    let work = session.saved.work.as_ref().filter(|work| work.path.is_file())
+        .ok_or("File video tidak ditemukan.")?;
+    // Keep the asset scope empty at startup. Only grant files selected for the current work.
+    handle.asset_protocol_scope().allow_file(&work.path)
+        .map_err(|_| "Preview file ini tidak tersedia.")?;
+    Ok(work.path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn open_source(app: Managed<'_, Shared>) -> Result<(), String> {
+    let path = app.lock().unwrap().saved.work.as_ref().filter(|work| work.path.is_file())
+        .map(|work| work.path.clone()).ok_or("File video tidak ditemukan.")?;
+    open::that(path).map_err(|_| "Pemutar video Windows tidak dapat dibuka.".into())
+}
+
+#[tauri::command]
 fn reset_work(app: Managed<'_, Shared>) -> Result<(), String> {
     let mut s = app.lock().unwrap();
     if s.busy() { return Err("Tunggu pengiriman berjalan selesai.".into()); }
     s.saved.work = None;
+    s.file_revision += 1;
     s.saved.states = [State::Ready, State::Ready];
     s.save();
     Ok(())
@@ -331,7 +353,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![snapshot, choose_video, reset_work, send_video, check_tiktok,
+        .invoke_handler(tauri::generate_handler![snapshot, choose_video, preview_source, open_source, reset_work, send_video, check_tiktok,
             connect_google, connect_tiktok, check_update, install_update, open_resource, open_youtube])
         .run(tauri::generate_context!())
         .expect("Kirim Video tidak dapat dimulai");

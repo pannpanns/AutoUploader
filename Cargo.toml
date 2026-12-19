@@ -1,13 +1,13 @@
 [package]
 name = "auto-uploader"
-version = "0.5.1"
+version = "0.5.2"
 edition = "2021"
 
 [build-dependencies]
 tauri-build = "2"
 
 [dependencies]
-tauri = { version = "2", features = ["custom-protocol"] }
+tauri = { version = "2", features = ["custom-protocol", "protocol-asset"] }
 rfd = "0.15"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }

@@ -1,12 +1,12 @@
 {
   "productName": "Kirim Video",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "identifier": "com.pannpanns.kirimvideo",
   "build": {"frontendDist": "./ui"},
   "app": {
     "withGlobalTauri": true,
     "windows": [{"title": "Kirim Video", "width": 1260, "height": 790, "minWidth": 790, "minHeight": 625}],
-    "security": {"csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'"}
+    "security": {"assetProtocol":{"enable":true,"scope":[]},"csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' asset: http://asset.localhost; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'"}
   },
   "bundle": {"active": false, "icon": ["icons/icon.ico"]}
 }

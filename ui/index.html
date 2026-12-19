@@ -42,7 +42,16 @@
           <section class="source">
             <h2>File video</h2>
             <div class="file-zone" id="file-zone">
-              <span class="file-symbol" aria-hidden="true"><i></i></span>
+              <span class="file-symbol" id="file-symbol" aria-hidden="true"><i></i></span>
+              <div class="preview" id="preview-frame" aria-busy="false" hidden>
+                <video id="preview-video" controls playsinline preload="metadata"
+                  controlslist="nodownload noremoteplayback" disablepictureinpicture
+                  aria-label="Pratinjau video yang dipilih"></video>
+                <div class="preview-fallback" id="preview-fallback" hidden>
+                  <p id="preview-message" role="status">Preview tidak tersedia.</p>
+                  <button class="button secondary" id="preview-open" type="button">Buka di pemutar Windows</button>
+                </div>
+              </div>
               <strong id="file-name">Seret video ke sini</strong>
               <span class="file-meta" id="file-meta">MP4, MOV, atau WebM</span>
               <button class="button secondary" id="choose">Pilih video</button>

@@ -5,6 +5,7 @@ const invoke = window.__TAURI__?.core.invoke;
 let model;
 let account = 0;
 let fileKey = "";
+let previewKey = "";
 let initial = true;
 let running = false;
 
@@ -17,6 +18,7 @@ function navigate(page) {
       button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
+  if (page !== "upload" && byId("preview-video").hasAttribute("src")) byId("preview-video").pause();
   window.scrollTo(0, 0);
 }
 
@@ -215,10 +217,46 @@ function checkTikTok() {
   else action("check_tiktok");
 }
 
+function previewUnavailable(message = "Preview tidak tersedia.") {
+  byId("preview-frame").setAttribute("aria-busy", "false");
+  byId("preview-video").hidden = true;
+  byId("preview-message").textContent = message;
+  byId("preview-fallback").hidden = false;
+}
+
+async function renderPreview(file, revision) {
+  const key = file ? String(revision) : "";
+  if (previewKey === key) return;
+  previewKey = key;
+  const frame = byId("preview-frame");
+  const player = byId("preview-video");
+  frame.hidden = !file;
+  byId("file-symbol").hidden = Boolean(file);
+  byId("preview-fallback").hidden = true;
+  if (player.hasAttribute("src")) {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+  }
+  player.hidden = false;
+  if (!file) {
+    frame.setAttribute("aria-busy", "false");
+    return;
+  }
+  frame.setAttribute("aria-busy", "true");
+  try {
+    const source = await invoke("preview_source", { revision });
+    if (previewKey !== key) return;
+    player.src = window.__TAURI__.core.convertFileSrc(source);
+  } catch (error) {
+    if (previewKey === key) previewUnavailable(String(error));
+  }
+}
+
 function render() {
   const file = model.file;
   const incomingFile = file
-    ? JSON.stringify([file.name, file.bytes, file.title])
+    ? JSON.stringify([model.fileRevision, file.name, file.bytes, file.title])
     : "";
   if (incomingFile !== fileKey) {
     fileKey = incomingFile;
@@ -235,6 +273,7 @@ function render() {
     ? "Unggah video"
     : "Hasil pengiriman";
   byId("file-zone").toggleAttribute("data-filled", Boolean(file));
+  void renderPreview(file, model.fileRevision);
   byId("file-name").textContent = file?.name || "Seret video ke sini";
   byId("file-meta").textContent = file
     ? file.bytes == null
@@ -326,6 +365,14 @@ for (const button of document.querySelectorAll("[data-resource]"))
   button.addEventListener("click", () =>
     action("open_resource", { name: button.dataset.resource }),
   );
+const preview = byId("preview-video");
+preview.addEventListener("loadedmetadata", () => {
+  byId("preview-frame").setAttribute("aria-busy", "false");
+});
+preview.addEventListener("error", () => {
+  if (preview.hasAttribute("src")) previewUnavailable("Format video ini tidak bisa diputar di preview.");
+});
+byId("preview-open").addEventListener("click", () => action("open_source"));
 byId("choose").addEventListener("click", () => action("choose_video"));
 byId("metadata").addEventListener("submit", (event) => event.preventDefault());
 byId("metadata").addEventListener("input", renderAction);
