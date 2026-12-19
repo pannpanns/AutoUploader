@@ -1,10 +1,13 @@
 [package]
 name = "auto-uploader"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 
+[build-dependencies]
+tauri-build = "2"
+
 [dependencies]
-eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "persistence"] }
+tauri = { version = "2", features = ["custom-protocol"] }
 rfd = "0.15"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
@@ -13,5 +16,3 @@ base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.3"
 open = "5"
-
-

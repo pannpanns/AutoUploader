@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kirim Video</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <aside class="rail">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span
+        ><span>Kirim Video</span>
+      </div>
+      <nav aria-label="Navigasi">
+        <button class="nav" data-page="upload" aria-current="page">
+          <span class="nav-icon upload-icon" aria-hidden="true"></span>Unggah
+          video
+        </button>
+        <button class="nav" data-page="accounts">
+          <span class="nav-icon account-icon" aria-hidden="true"></span>Akun
+          &amp; panduan
+        </button>
+        <button class="nav" data-page="updates">
+          <span class="nav-icon update-icon" aria-hidden="true">↻</span
+          >Pembaruan
+        </button>
+      </nav>
+      <div class="rail-footer">
+        <span class="connection-dot" id="connection-dot"></span
+        ><span id="connection-count">0 dari 2 akun terhubung</span>
+      </div>
+    </aside>
+
+    <main>
+      <section id="upload-page">
+        <header class="masthead">
+          <h1 id="upload-heading">Unggah video</h1>
+          <p id="upload-summary">Kirim satu file ke YouTube dan TikTok.</p>
+        </header>
+        <div class="workspace">
+          <section class="source">
+            <h2>File video</h2>
+            <div class="file-zone" id="file-zone">
+              <span class="file-symbol" aria-hidden="true"><i></i></span>
+              <strong id="file-name">Seret video ke sini</strong>
+              <span class="file-meta" id="file-meta">MP4, MOV, atau WebM</span>
+              <button class="button secondary" id="choose">Pilih video</button>
+            </div>
+          </section>
+          <section class="destinations">
+            <h2>Platform tujuan</h2>
+            <article class="platform">
+              <header>
+                <span class="platform-logo youtube" aria-hidden="true"></span>
+                <div>
+                  <h3>YouTube</h3>
+                  <p>Unggah video</p>
+                </div>
+                <span class="status" id="yt-status">Belum terhubung</span>
+              </header>
+              <div class="platform-body" id="yt-idle">
+                Pilih video untuk membuka pengaturan YouTube.
+              </div>
+              <form class="platform-body fields" id="metadata" hidden>
+                <label
+                  >Judul<input
+                    id="title"
+                    maxlength="100"
+                    placeholder="Judul video"
+                /></label>
+                <label
+                  >Deskripsi<textarea
+                    id="description"
+                    rows="2"
+                    maxlength="5000"
+                    placeholder="Tambahkan deskripsi"
+                  ></textarea>
+                </label>
+                <div class="field-pair">
+                  <label
+                    >Audiens<select id="kids">
+                      <option value="">Pilih audiens</option>
+                      <option value="no">Bukan untuk anak-anak</option>
+                      <option value="yes">Untuk anak-anak</option>
+                    </select></label
+                  >
+                  <label
+                    >Visibilitas<select id="privacy">
+                      <option value="private">Pribadi</option>
+                      <option value="unlisted">Tidak publik</option>
+                      <option value="public">Publik</option>
+                    </select></label
+                  >
+                </div>
+              </form>
+              <div class="platform-body result" id="yt-result" hidden></div>
+            </article>
+            <article class="platform">
+              <header>
+                <span class="platform-logo tiktok" aria-hidden="true">♪</span>
+                <div>
+                  <h3>TikTok</h3>
+                  <p>Kirim sebagai draf</p>
+                </div>
+                <span class="status" id="tt-status">Belum terhubung</span>
+              </header>
+              <div class="platform-body" id="tt-idle">
+                Terbitkan dari notifikasi kotak masuk TikTok setelah draf
+                diterima.
+              </div>
+              <div class="platform-body result" id="tt-result" hidden></div>
+            </article>
+          </section>
+        </div>
+        <footer class="actions">
+          <p id="action-tip">Mulai dengan memilih video.</p>
+          <button class="button primary" id="send" disabled>
+            Kirim ke 2 platform <span aria-hidden="true">→</span>
+          </button>
+        </footer>
+      </section>
+
+      <section id="accounts-page" hidden>
+        <header class="masthead">
+          <h1>Akun &amp; panduan</h1>
+          <p>
+            Hubungkan akun melalui browser. Akses berlaku selama sesi berjalan.
+          </p>
+        </header>
+        <div class="tabs" role="group" aria-label="Platform akun">
+          <button data-account="0" aria-pressed="true">YouTube</button>
+          <button data-account="1" aria-pressed="false">TikTok</button>
+        </div>
+        <article class="guide" id="google-account">
+          <header>
+            <span class="platform-logo youtube" aria-hidden="true"></span>
+            <div>
+              <h2>Hubungkan YouTube</h2>
+              <p id="google-auth">Belum terhubung</p>
+            </div>
+          </header>
+          <ol>
+            <li>
+              Di Google Cloud, aktifkan
+              <strong>YouTube Data API v3</strong> untuk proyekmu.
+              <button class="link" data-resource="google">
+                Buka Google Cloud ↗
+              </button>
+            </li>
+            <li>
+              Lengkapi consent screen. Jika proyek berada dalam mode Testing,
+              tambahkan akunmu di <strong>Audience → Test users</strong>.
+            </li>
+            <li>
+              Buat OAuth client bertipe <strong>Desktop app</strong> dan unduh
+              file JSON.
+              <button class="link" data-resource="google-clients">
+                Buka OAuth Clients ↗
+              </button>
+            </li>
+          </ol>
+          <div class="guide-actions">
+            <button class="button primary" id="google-connect">
+              Hubungkan akun YouTube</button
+            ><button class="button secondary" id="google-replace" hidden>
+              Pilih JSON lain
+            </button>
+          </div>
+        </article>
+        <article class="guide" id="tiktok-account" hidden>
+          <header>
+            <span class="platform-logo tiktok" aria-hidden="true">♪</span>
+            <div>
+              <h2>Hubungkan TikTok</h2>
+              <p id="tiktok-auth">Belum terhubung</p>
+            </div>
+          </header>
+          <ol>
+            <li>
+              Tambahkan Login Kit Desktop dan Content Posting API. Minta izin
+              <code>video.upload</code> serta <code>user.info.basic</code>.
+              <button class="link" data-resource="tiktok">
+                Buka TikTok for Developers ↗
+              </button>
+            </li>
+            <li>
+              Daftarkan redirect URI <code>http://127.0.0.1:*/callback/</code>.
+            </li>
+            <li>
+              Deploy broker HTTPS dan simpan client secret di broker.
+              <button class="link" data-resource="broker">
+                Buka panduan broker ↗
+              </button>
+            </li>
+          </ol>
+          <div class="guide-actions fields">
+            <label>Client key<input id="tt-key" autocomplete="off" /></label>
+            <label
+              >URL broker HTTPS<input
+                id="tt-broker"
+                type="url"
+                placeholder="https://"
+                autocomplete="off"
+            /></label>
+            <label
+              >Kode pairing<input
+                id="tt-pairing"
+                type="password"
+                autocomplete="off"
+            /></label>
+            <button class="button primary" id="tt-connect">
+              Hubungkan akun TikTok
+            </button>
+          </div>
+        </article>
+      </section>
+
+      <section id="updates-page" hidden>
+        <header class="masthead">
+          <h1>Pembaruan</h1>
+          <p>Periksa dan pasang versi baru dari dalam aplikasi.</p>
+        </header>
+        <article class="guide update-guide">
+          <h2>Versi <span id="version"></span></h2>
+          <label
+            >Repositori rilis<input
+              id="update-repo"
+              placeholder="pemilik/repositori"
+              autocomplete="off"
+          /></label>
+          <p id="update-note" role="status"></p>
+          <div class="guide-actions">
+            <button class="button secondary" id="update-check">
+              Periksa pembaruan</button
+            ><button class="button primary" id="update-install" hidden>
+              Pasang dan mulai ulang
+            </button>
+          </div>
+        </article>
+      </section>
+      <div id="notice" role="alert" hidden></div>
+    </main>
+  </body>
+</html>

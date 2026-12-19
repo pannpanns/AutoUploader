@@ -15,6 +15,8 @@ jobs:
       KIRIM_UPDATE_REPO: ${{ vars.UPDATE_RELEASE_REPO }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check frontend
+        run: node --check ui/app.js
       - name: Test
         run: cargo +stable test
       - name: Build release
@@ -53,3 +55,4 @@ jobs:
           name: AutoUploader-Windows-x64
           path: target/release/auto-uploader.exe
           if-no-files-found: error
+

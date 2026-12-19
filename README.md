@@ -1,12 +1,12 @@
 # Kirim Video
 
-Pilih satu video dan kirim ke YouTube serta TikTok dari aplikasi Windows. TikTok menerima video sebagai draf. Buka notifikasi di TikTok untuk menyelesaikan posting.
+Pilih satu video dan kirim ke YouTube serta TikTok. Aplikasi memakai backend Rust dan antarmuka HTML, CSS, serta JavaScript di Microsoft Edge WebView2. TikTok menerima video sebagai draf. Buka notifikasi di TikTok untuk menyelesaikan posting.
 
 ## Instal Windows
 
 Di tab **Actions**, buka build Windows yang berhasil dan unduh **Kirim-Video-Windows-Installer**. Ekstrak ZIP, jalankan **Kirim-Video-Setup.exe**, lalu buka **Kirim Video** dari Start Menu. Installer memasang aplikasi hanya untuk akun Windows yang sedang dipakai. Versi installer berikutnya bisa dipasang langsung di atas versi ini.
 
-Jika sebelumnya menjalankan versi portable dari ZIP, pindah ke shortcut Start Menu setelah memasang installer. Pengaturan aplikasi memakai nama aplikasi yang sama.
+Jika sebelumnya menjalankan versi portable dari ZIP, pindah ke shortcut Start Menu setelah memasang installer. Versi WebView2 menyimpan setelan dan riwayat di ruang penyimpanan baru. Hubungkan kembali akun dan atur ulang sumber pembaruan setelah berpindah ke versi WebView2. Login tetap dilakukan di browser. Jika runtime WebView2 belum tersedia, pasang Evergreen WebView2 Runtime dari Microsoft.
 
 ## Hubungkan YouTube
 
@@ -32,4 +32,5 @@ Broker memerlukan akun hosting dan kredensial dari app TikTok milikmu. Client se
 
 Installer baru dapat dijalankan di atas instalasi yang lama. Untuk pembaruan dari dalam aplikasi, tetapkan repositori rilis GitHub publik melalui **Pembaruan** atau variabel Actions UPDATE_RELEASE_REPO, lalu unggah aset auto-uploader.exe pada tag versi numerik, misalnya v0.3.1. Jika sumber rilis telah diisi, aplikasi memeriksa pembaruan ketika dibuka. **Pasang dan mulai ulang** mengganti executable setelah unduhan terverifikasi. Kode sumber tetap bisa berada di repo privat.
 
-Workflow mengompilasi versi Windows x64, membuat installer per pengguna, memeriksa pemasangan ulang, dan mengunggah installer serta executable sebagai artefak.
+Workflow mengecek sintaks JavaScript dan mengompilasi versi Windows x64, membuat installer per pengguna, memeriksa pemasangan ulang, dan mengunggah installer serta executable sebagai artefak.
+

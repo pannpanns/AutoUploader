@@ -1,0 +1,349 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const invoke = window.__TAURI__?.core.invoke;
+let model;
+let account = 0;
+let fileKey = "";
+let initial = true;
+let running = false;
+let nextRefresh = 0;
+
+function navigate(page) {
+  for (const name of ["upload", "accounts", "updates"]) {
+    byId(name + "-page").hidden = page !== name;
+  }
+  for (const button of document.querySelectorAll("[data-page]")) {
+    if (button.dataset.page === page)
+      button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  window.scrollTo(0, 0);
+}
+
+function chooseAccount(index) {
+  account = index;
+  byId("google-account").hidden = account !== 0;
+  byId("tiktok-account").hidden = account !== 1;
+  for (const button of document.querySelectorAll("[data-account]")) {
+    button.setAttribute(
+      "aria-pressed",
+      String(Number(button.dataset.account) === account),
+    );
+  }
+}
+
+let noticeTimer;
+function notify(message) {
+  clearTimeout(noticeTimer);
+  byId("notice").textContent = String(message);
+  byId("notice").hidden = false;
+  noticeTimer = setTimeout(() => {
+    byId("notice").hidden = true;
+  }, 8500);
+}
+
+async function action(command, args = {}) {
+  if (!invoke) return;
+  try {
+    await invoke(command, args);
+    await refresh();
+  } catch (error) {
+    notify(error);
+  }
+}
+
+function statusParts(state) {
+  return typeof state === "string" ? [state, null] : Object.entries(state)[0];
+}
+
+function paragraph(parent, text, strong = false) {
+  const element = document.createElement(strong ? "strong" : "span");
+  element.textContent = text;
+  parent.append(element);
+}
+
+function resultButton(
+  parent,
+  text,
+  callback,
+  primary = false,
+  disabled = false,
+) {
+  const button = document.createElement("button");
+  button.className = "button " + (primary ? "primary" : "secondary");
+  button.textContent = text;
+  button.disabled = disabled;
+  button.addEventListener("click", callback);
+  parent.append(button);
+}
+
+function renderPlatform(index) {
+  const prefix = index === 0 ? "yt" : "tt";
+  const [state, value] = statusParts(model.states[index]);
+  const target = byId(prefix + "-result");
+  const status = byId(prefix + "-status");
+  const resultKey = JSON.stringify([
+    state,
+    value,
+    model.checking,
+    model.connected[index],
+  ]);
+  byId(prefix + "-idle").hidden =
+    state !== "Ready" || (index === 0 && Boolean(model.file));
+  if (index === 0) byId("metadata").hidden = state !== "Ready" || !model.file;
+  target.hidden = state === "Ready";
+  if (target.dataset.key === resultKey) return;
+  target.dataset.key = resultKey;
+  target.replaceChildren();
+  const words = {
+    Ready: model.connected[index]
+      ? ["Terhubung", "ok"]
+      : ["Belum terhubung", ""],
+    Sending: ["Mengunggah", "active"],
+    Processing: ["Diproses", "active"],
+    Failed: ["Gagal", "error"],
+    Unknown: ["Perlu diperiksa", ""],
+    Draft: ["Draf terkirim", "active"],
+    Posted: ["Sudah diposting", "ok"],
+    Video: [
+      value?.[2] && value?.[1] === "public" ? "Terbit" : "Video diterima",
+      "ok",
+    ],
+  };
+  [status.textContent, status.dataset.tone] = words[state];
+  switch (state) {
+    case "Sending": {
+      paragraph(target, "Transfer video · " + value + "%", true);
+      const progress = document.createElement("progress");
+      progress.max = 100;
+      progress.value = value;
+      progress.setAttribute(
+        "aria-label",
+        index ? "Progres TikTok" : "Progres YouTube",
+      );
+      target.append(progress);
+      break;
+    }
+    case "Processing":
+      paragraph(target, "Transfer selesai. Platform sedang memproses video.");
+      break;
+    case "Failed":
+      paragraph(target, value);
+      resultButton(
+        target,
+        "Coba lagi",
+        () =>
+          model.connected[index]
+            ? action("send_video", { retry: index })
+            : openAccount(index),
+        true,
+      );
+      break;
+    case "Unknown":
+      paragraph(target, value);
+      if (index === 1 && value.startsWith("TikTok masih memproses.")) {
+        resultButton(
+          target,
+          model.checking ? "Memeriksa…" : "Periksa status",
+          checkTikTok,
+          false,
+          model.checking,
+        );
+      }
+      break;
+    case "Draft":
+      paragraph(target, "Selesaikan posting di TikTok", true);
+      paragraph(target, "Buka notifikasi draf di kotak masuk TikTok.");
+      resultButton(
+        target,
+        model.checking ? "Memeriksa…" : "Periksa status",
+        checkTikTok,
+        false,
+        model.checking,
+      );
+      break;
+    case "Posted":
+      paragraph(target, "TikTok telah mengonfirmasi publikasi.");
+      break;
+    case "Video":
+      paragraph(
+        target,
+        "Visibilitas · " +
+          { public: "Publik", private: "Pribadi", unlisted: "Tidak publik" }[
+            value[1]
+          ],
+      );
+      resultButton(target, "Buka di YouTube ↗", () => action("open_youtube"));
+  }
+}
+
+function openAccount(index) {
+  chooseAccount(index);
+  navigate("accounts");
+}
+
+function checkTikTok() {
+  if (!model.connected[1]) openAccount(1);
+  else action("check_tiktok");
+}
+
+function render() {
+  const file = model.file;
+  const incomingFile = file
+    ? JSON.stringify([file.name, file.bytes, file.title])
+    : "";
+  if (incomingFile !== fileKey) {
+    fileKey = incomingFile;
+    byId("title").value = file?.title || "";
+    byId("description").value = file?.description || "";
+    byId("privacy").value = file?.privacy || "private";
+    byId("kids").value = "";
+  }
+  const ready = model.states.every((state) => state === "Ready");
+  const count = model.connected.filter(Boolean).length;
+  byId("connection-count").textContent = count + " dari 2 akun terhubung";
+  byId("connection-dot").classList.toggle("ready", count === 2);
+  byId("upload-heading").textContent = ready
+    ? "Unggah video"
+    : "Hasil pengiriman";
+  byId("upload-summary").textContent = ready
+    ? "Kirim satu file ke YouTube dan TikTok."
+    : "Pantau hasil pengiriman tiap platform.";
+  byId("file-zone").toggleAttribute("data-filled", Boolean(file));
+  byId("file-name").textContent = file?.name || "Seret video ke sini";
+  byId("file-meta").textContent = file
+    ? file.bytes == null
+      ? "File tidak ditemukan"
+      : (file.bytes / 1_000_000).toLocaleString("id", {
+          maximumFractionDigits: 1,
+        }) + " MB"
+    : "MP4, MOV, atau WebM";
+  byId("choose").hidden = !ready;
+  byId("choose").textContent = file ? "Ganti video" : "Pilih video";
+  renderPlatform(0);
+  renderPlatform(1);
+  renderAction();
+  byId("google-auth").textContent =
+    model.authNotes[0] ||
+    (model.connected[0] ? "Terhubung" : "Belum terhubung");
+  byId("tiktok-auth").textContent =
+    model.authNotes[1] ||
+    (model.connected[1] ? "Terhubung" : "Belum terhubung");
+  byId("google-connect").disabled = model.connecting[0];
+  byId("google-replace").hidden = !model.googleConfigured;
+  byId("google-replace").disabled = model.connecting[0];
+  byId("tt-connect").disabled = model.connecting[1];
+  if (initial) {
+    byId("tt-key").value = model.tiktokKey;
+    byId("tt-broker").value = model.tiktokBroker;
+    byId("update-repo").value = model.updateRepo;
+    initial = false;
+  }
+  byId("version").textContent = model.version;
+  byId("update-note").textContent = model.updateNote;
+  byId("update-check").disabled = model.updating || model.updateReady;
+  byId("update-install").hidden = !model.updateReady;
+  byId("update-install").disabled =
+    model.busy || model.connecting.some(Boolean);
+}
+
+function renderAction() {
+  if (!model) return;
+  const ready = model.states.every((state) => state === "Ready");
+  const connected = model.connected.every(Boolean);
+  const file = model.file;
+  const send = byId("send");
+  if (!ready) {
+    byId("action-tip").textContent = model.busy
+      ? "Pengiriman sedang berjalan."
+      : "";
+    send.textContent = "Unggah video lain";
+    send.disabled = model.busy;
+  } else if (file && !connected) {
+    byId("action-tip").textContent = "Hubungkan akun tujuan untuk melanjutkan.";
+    send.textContent = "Hubungkan akun";
+    send.disabled = false;
+  } else {
+    byId("action-tip").textContent = !file
+      ? "Mulai dengan memilih video."
+      : !byId("kids").value
+        ? "Tentukan audiens YouTube untuk melanjutkan."
+        : "";
+    send.textContent = "Kirim ke 2 platform →";
+    send.disabled =
+      !file?.bytes ||
+      !connected ||
+      !byId("kids").value ||
+      !byId("title").value.trim();
+  }
+}
+
+async function refresh() {
+  if (!invoke || running) return;
+  running = true;
+  try {
+    model = await invoke("snapshot");
+    render();
+  } catch (error) {
+    notify(error);
+  } finally {
+    running = false;
+  }
+}
+
+for (const button of document.querySelectorAll("[data-page]"))
+  button.addEventListener("click", () => navigate(button.dataset.page));
+for (const button of document.querySelectorAll("[data-account]"))
+  button.addEventListener("click", () =>
+    chooseAccount(Number(button.dataset.account)),
+  );
+for (const button of document.querySelectorAll("[data-resource]"))
+  button.addEventListener("click", () =>
+    action("open_resource", { name: button.dataset.resource }),
+  );
+byId("choose").addEventListener("click", () => action("choose_video"));
+byId("metadata").addEventListener("submit", (event) => event.preventDefault());
+byId("metadata").addEventListener("input", renderAction);
+byId("send").addEventListener("click", () => {
+  if (!model) return;
+  if (!model.states.every((state) => state === "Ready"))
+    return action("reset_work");
+  if (!model.connected.every(Boolean))
+    return openAccount(model.connected[0] ? 1 : 0);
+  return action("send_video", {
+    details: {
+      title: byId("title").value,
+      description: byId("description").value,
+      privacy: byId("privacy").value,
+      kids: byId("kids").value === "yes",
+    },
+  });
+});
+byId("google-connect").addEventListener("click", () =>
+  action("connect_google", { replace: false }),
+);
+byId("google-replace").addEventListener("click", () =>
+  action("connect_google", { replace: true }),
+);
+byId("tt-connect").addEventListener("click", () =>
+  action("connect_tiktok", {
+    key: byId("tt-key").value,
+    broker: byId("tt-broker").value,
+    pairing: byId("tt-pairing").value,
+  }),
+);
+byId("update-check").addEventListener("click", () =>
+  action("check_update", { repo: byId("update-repo").value }),
+);
+byId("update-install").addEventListener("click", () =>
+  action("install_update"),
+);
+
+if (invoke) {
+  window.__TAURI__.event
+    .listen("file-error", (event) => notify(event.payload))
+    .catch(() => {});
+  refresh();
+  window.setInterval(refresh, 700);
+}

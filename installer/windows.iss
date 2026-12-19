@@ -14,7 +14,8 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0
+MinVersion=10.0.17763
+SetupIconFile=..\icons\icon.ico
 WizardStyle=modern
 CloseApplications=yes
 CloseApplicationsFilter=auto-uploader.exe
@@ -37,3 +38,4 @@ Filename: "{app}\auto-uploader.exe"; Description: "Open Kirim Video"; Flags: now
 Type: files; Name: "{app}\auto-uploader.previous"
 Type: files; Name: "{app}\auto-uploader.exe.previous"
 Type: files; Name: "{app}\auto-uploader.update.tmp"
+
