@@ -3,15 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Kirim Video</title>
+    <title>Lintas Klip</title>
     <link rel="stylesheet" href="styles.css" />
     <script src="app.js" defer></script>
   </head>
   <body>
     <aside class="rail">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span
-        ><span>Kirim Video</span>
+        <img
+          class="brand-logo"
+          src="logo.png"
+          width="39"
+          height="39"
+          alt=""
+        /><span>Lintas Klip</span>
       </div>
       <nav aria-label="Navigasi">
         <button class="nav" data-page="upload" aria-current="page">
@@ -25,6 +30,12 @@
         <button class="nav" data-page="updates">
           <span class="nav-icon update-icon" aria-hidden="true">↻</span
           >Pembaruan
+          <span
+            id="update-indicator"
+            class="update-indicator"
+            aria-label="Pembaruan tersedia"
+            hidden
+          ></span>
         </button>
       </nav>
       <div class="rail-footer">
@@ -42,14 +53,30 @@
           <section class="source">
             <h2>File video</h2>
             <div class="file-zone" id="file-zone">
-              <span class="file-symbol" id="file-symbol" aria-hidden="true"><i></i></span>
+              <span class="file-symbol" id="file-symbol" aria-hidden="true"
+                ><i></i
+              ></span>
               <div class="preview" id="preview-frame" aria-busy="false" hidden>
-                <video id="preview-video" controls playsinline preload="metadata"
-                  controlslist="nodownload noremoteplayback" disablepictureinpicture
-                  aria-label="Pratinjau video yang dipilih"></video>
+                <video
+                  id="preview-video"
+                  controls
+                  playsinline
+                  preload="metadata"
+                  controlslist="nodownload noremoteplayback"
+                  disablepictureinpicture
+                  aria-label="Pratinjau video yang dipilih"
+                ></video>
                 <div class="preview-fallback" id="preview-fallback" hidden>
-                  <p id="preview-message" role="status">Preview tidak tersedia.</p>
-                  <button class="button secondary" id="preview-open" type="button">Buka di pemutar Windows</button>
+                  <p id="preview-message" role="status">
+                    Preview tidak tersedia.
+                  </p>
+                  <button
+                    class="button secondary"
+                    id="preview-open"
+                    type="button"
+                  >
+                    Buka di pemutar Windows
+                  </button>
                 </div>
               </div>
               <strong id="file-name">Seret video ke sini</strong>
@@ -223,16 +250,10 @@
       <section id="updates-page" hidden>
         <header class="masthead">
           <h1>Pembaruan</h1>
-          <p>Periksa dan pasang versi baru dari dalam aplikasi.</p>
         </header>
         <article class="guide update-guide">
           <h2>Versi <span id="version"></span></h2>
-          <label
-            >Repositori rilis<input
-              id="update-repo"
-              placeholder="pemilik/repositori"
-              autocomplete="off"
-          /></label>
+
           <p id="update-note" role="status"></p>
           <div class="guide-actions">
             <button class="button secondary" id="update-check">
@@ -247,4 +268,3 @@
     </main>
   </body>
 </html>
-

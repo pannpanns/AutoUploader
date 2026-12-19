@@ -5,9 +5,9 @@
   --ink: #191e32;
   --muted: #606a80;
   --rule: #dce1eb;
-  --rail: #182037;
-  --accent: #3d50c6;
-  --accent-dark: #3040a7;
+  --rail: #151b2e;
+  --accent: #17634d;
+  --accent-dark: #124f3e;
   --rail-text: #b9c2db;
   font-family: "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
@@ -70,20 +70,6 @@ select:focus-visible {
   font-size: 19px;
   letter-spacing: -0.4px;
 }
-.brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: #6879ea;
-  position: relative;
-}
-.brand-mark:after {
-  content: "";
-  position: absolute;
-  inset: 8px;
-  background: white;
-  clip-path: polygon(0 42%, 100% 0, 77% 100%, 48% 68%, 75% 26%, 31% 64%);
-}
 nav {
   display: grid;
   gap: 5px;
@@ -107,7 +93,7 @@ nav {
   color: white;
 }
 .nav[aria-current] {
-  background: #303b60;
+  background: #283747;
   color: white;
 }
 .nav-icon {
@@ -225,8 +211,8 @@ main {
   justify-content: center;
   gap: 10px;
   padding: 25px 18px;
-  background: #e9edf7;
-  border: 1px dashed #9eaccd;
+  background: #e9f0f1;
+  border: 1px dashed #9bafb5;
   border-radius: 10px;
   text-align: center;
   overflow-wrap: anywhere;
@@ -236,8 +222,8 @@ main {
 }
 .file-zone[data-filled],
 .file-zone:hover {
-  background: #e3e9f7;
-  border-color: #697fba;
+  background: #e0eeee;
+  border-color: #5a8e82;
 }
 .file-symbol {
   display: grid;
@@ -692,4 +678,27 @@ main > section:not([hidden]) {
   color: white;
   text-align: center;
   font-size: 13px;
+}
+
+.brand-logo {
+  width: 39px;
+  height: 39px;
+  object-fit: contain;
+}
+.brand {
+  gap: 8px;
+  letter-spacing: -0.45px;
+}
+.update-indicator {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: #74edc6;
+}
+.actions .primary:not(:disabled) {
+  min-width: 155px;
+}
+.file-zone[data-filled] .preview {
+  aspect-ratio: 16 / 10;
 }

@@ -4,12 +4,12 @@
 
 [Setup]
 AppId=KirimVideo.AutoUploader
-AppName=Kirim Video
+AppName=Lintas Klip
 AppVersion={#AppVersion}
-UninstallDisplayName=Kirim Video
+UninstallDisplayName=Lintas Klip
 UninstallDisplayIcon={app}\auto-uploader.exe
 DefaultDirName={localappdata}\Programs\Kirim Video
-DefaultGroupName=Kirim Video
+DefaultGroupName=Lintas Klip
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -21,7 +21,7 @@ CloseApplications=yes
 CloseApplicationsFilter=auto-uploader.exe
 RestartApplications=no
 OutputDir=..\dist
-OutputBaseFilename=Kirim-Video-Setup
+OutputBaseFilename=Lintas-Klip-Setup
 Compression=lzma2
 SolidCompression=yes
 
@@ -29,10 +29,13 @@ SolidCompression=yes
 Source: "..\target\release\auto-uploader.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Kirim Video"; Filename: "{app}\auto-uploader.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\Lintas Klip"; Filename: "{app}\auto-uploader.exe"; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\auto-uploader.exe"; Description: "Open Kirim Video"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\auto-uploader.exe"; Description: "Open Lintas Klip"; Flags: nowait postinstall skipifsilent
+
+[InstallDelete]
+Type: files; Name: "{autoprograms}\Kirim Video.lnk"
 
 [UninstallDelete]
 Type: files; Name: "{app}\auto-uploader.previous"

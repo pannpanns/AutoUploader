@@ -15,7 +15,6 @@ struct Settings {
     google: Option<PathBuf>,
     tiktok_key: String,
     tiktok_broker: String,
-    update_repo: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -93,10 +92,6 @@ impl Session {
 
 type Shared = Arc<Mutex<Session>>;
 
-fn configured_repo(settings: &Settings) -> String {
-    option_env!("KIRIM_UPDATE_REPO").filter(|value| !value.trim().is_empty()).unwrap_or(&settings.update_repo).into()
-}
-
 #[tauri::command]
 fn snapshot(app: Managed<'_, Shared>) -> serde_json::Value {
     let s = app.lock().unwrap();
@@ -111,7 +106,7 @@ fn snapshot(app: Managed<'_, Shared>) -> serde_json::Value {
         "connecting": s.connecting, "authNotes":s.auth_notes,
         "googleConfigured":s.saved.settings.google.as_ref().is_some_and(|path| path.is_file()),
         "tiktokKey":s.saved.settings.tiktok_key, "tiktokBroker":s.saved.settings.tiktok_broker,
-        "updateRepo":configured_repo(&s.saved.settings), "updating":s.updating,
+        "updating":s.updating,
         "updateNote":s.update_note, "updateReady":s.update_ready.is_some(), "version":env!("CARGO_PKG_VERSION"),
     })
 }
@@ -275,20 +270,14 @@ fn connect_tiktok(app: Managed<'_, Shared>, key: String, broker: String, pairing
     connect(Arc::clone(app.inner()), 1, provider)
 }
 
-fn start_update(shared: Shared, repo: Option<String>) {
+fn start_update(shared: Shared) {
     let mut s = shared.lock().unwrap();
     if s.updating || s.update_ready.is_some() { return; }
-    if let Some(repo) = repo {
-        s.saved.settings.update_repo = repo.trim().into();
-        s.save();
-    }
-    let repo = configured_repo(&s.saved.settings);
-    if repo.is_empty() { return; }
     s.updating = true;
     s.update_note = "Memeriksa versi terbaru…".into();
     drop(s);
     std::thread::spawn(move || {
-        let result = updater::download(&repo);
+        let result = updater::download();
         let mut s = shared.lock().unwrap();
         s.updating = false;
         s.update_note = match result {
@@ -300,7 +289,7 @@ fn start_update(shared: Shared, repo: Option<String>) {
 }
 
 #[tauri::command]
-fn check_update(app: Managed<'_, Shared>, repo: String) { start_update(Arc::clone(app.inner()), Some(repo)); }
+fn check_update(app: Managed<'_, Shared>) { start_update(Arc::clone(app.inner())); }
 
 #[tauri::command]
 fn install_update(app: Managed<'_, Shared>, handle: tauri::AppHandle) -> Result<(), String> {
@@ -339,7 +328,7 @@ fn main() {
             let path = app.path().app_local_data_dir()?.join("workspace.json");
             let shared = Arc::new(Mutex::new(Session::new(path)));
             app.manage(Arc::clone(&shared));
-            start_update(shared, None);
+            start_update(shared);
             Ok(())
         })
         .on_webview_event(|view, event| {
@@ -356,5 +345,5 @@ fn main() {
         .invoke_handler(tauri::generate_handler![snapshot, choose_video, preview_source, open_source, reset_work, send_video, check_tiktok,
             connect_google, connect_tiktok, check_update, install_update, open_resource, open_youtube])
         .run(tauri::generate_context!())
-        .expect("Kirim Video tidak dapat dimulai");
+        .expect("Lintas Klip tidak dapat dimulai");
 }

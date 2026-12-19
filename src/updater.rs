@@ -14,14 +14,11 @@ fn version(s: &str) -> Option<(u32,u32,u32)> {
     parts.next().is_none().then_some(version)
 }
 
-pub fn download(repo: &str) -> Result<Option<PathBuf>, String> {
-    let repo = repo.trim();
-    let parts: Vec<_> = repo.split('/').collect();
-    if parts.len() != 2 || parts.iter().any(|part| part.is_empty() ||
-        !part.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))) {
-        return Err("Isi repositori rilis publik dalam format pemilik/repositori.".into());
-    }
-    let client = Client::builder().user_agent("Kirim-Video-Windows")
+pub const RELEASE_REPO: &str = "pannpanns/lintas-klip-releases";
+
+pub fn download() -> Result<Option<PathBuf>, String> {
+    let repo = RELEASE_REPO;
+    let client = Client::builder().user_agent("Lintas-Klip-Windows")
         .timeout(Duration::from_secs(120)).build().map_err(|_| "Klien pembaruan gagal disiapkan.")?;
     let release: Release = client.get(format!("https://api.github.com/repos/{repo}/releases/latest"))
         .send().and_then(|r| r.error_for_status()).and_then(|r| r.json()).map_err(|_| "Rilis publik belum tersedia atau tidak bisa diakses.")?;
@@ -38,6 +35,10 @@ pub fn download(repo: &str) -> Result<Option<PathBuf>, String> {
     }
     let current_exe = std::env::current_exe().map_err(|_| "Folder aplikasi tidak tersedia.")?;
     let staged = current_exe.with_extension("update.tmp");
+    if staged.is_file() {
+        if digest_matches(&staged, asset.size, expected) { return Ok(Some(staged)); }
+        fs::remove_file(&staged).map_err(|_| "File pembaruan lama tidak dapat diganti.")?;
+    }
     let result = (|| {
         let mut response = client.get(&asset.browser_download_url).send().and_then(|r| r.error_for_status())
             .map_err(|_| "Paket pembaruan gagal diunduh.")?;
@@ -64,6 +65,20 @@ pub fn download(repo: &str) -> Result<Option<PathBuf>, String> {
     Ok(Some(staged))
 }
 
+fn digest_matches(path: &std::path::Path, size: u64, expected: &str) -> bool {
+    let Ok(mut file) = fs::File::open(path) else { return false; };
+    if file.metadata().map(|info| info.len()).ok() != Some(size) { return false; }
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return format!("{:x}", digest.finalize()) == expected,
+            Ok(n) => digest.update(&buffer[..n]),
+            Err(_) => return false,
+        }
+    }
+}
+
 pub fn apply(staged: &std::path::Path) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|_| "Lokasi aplikasi tidak diketahui.")?;
     let windows: OsString = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
@@ -78,7 +93,7 @@ try {
     Start-Process -FilePath $exe
 } catch {
     Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show("Pembaruan gagal. Buka kembali aplikasi lama.", "Kirim Video") | Out-Null
+    [System.Windows.MessageBox]::Show("Pembaruan gagal. Buka kembali aplikasi lama.", "Lintas Klip") | Out-Null
 }
 "#;
     use std::os::windows::process::CommandExt;

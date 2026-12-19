@@ -100,7 +100,7 @@ fn callback(server: TcpListener, redirect: &str, expected_state: &str) -> Result
             let _ = write!(stream, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             continue;
         }
-        let message = "Kembali ke Kirim Video untuk melihat hasil koneksi.";
+        let message = "Kembali ke Lintas Klip untuk melihat hasil koneksi.";
         let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{message}", message.len());
         return fields.get("code").filter(|code| !code.is_empty()).cloned().ok_or_else(|| "Login dibatalkan atau izin ditolak.".into());
     }

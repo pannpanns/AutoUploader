@@ -18,7 +18,8 @@ function navigate(page) {
       button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
-  if (page !== "upload" && byId("preview-video").hasAttribute("src")) byId("preview-video").pause();
+  if (page !== "upload" && byId("preview-video").hasAttribute("src"))
+    byId("preview-video").pause();
   window.scrollTo(0, 0);
 }
 
@@ -300,13 +301,13 @@ function render() {
   if (initial) {
     byId("tt-key").value = model.tiktokKey;
     byId("tt-broker").value = model.tiktokBroker;
-    byId("update-repo").value = model.updateRepo;
     initial = false;
   }
   byId("version").textContent = model.version;
   byId("update-note").textContent = model.updateNote;
   byId("update-check").disabled = model.updating || model.updateReady;
   byId("update-install").hidden = !model.updateReady;
+  byId("update-indicator").hidden = !model.updateReady;
   byId("update-install").disabled =
     model.busy || model.connecting.some(Boolean);
 }
@@ -370,7 +371,8 @@ preview.addEventListener("loadedmetadata", () => {
   byId("preview-frame").setAttribute("aria-busy", "false");
 });
 preview.addEventListener("error", () => {
-  if (preview.hasAttribute("src")) previewUnavailable("Format video ini tidak bisa diputar di preview.");
+  if (preview.hasAttribute("src"))
+    previewUnavailable("Format video ini tidak bisa diputar di preview.");
 });
 byId("preview-open").addEventListener("click", () => action("open_source"));
 byId("choose").addEventListener("click", () => action("choose_video"));
@@ -404,9 +406,7 @@ byId("tt-connect").addEventListener("click", () =>
     pairing: byId("tt-pairing").value,
   }),
 );
-byId("update-check").addEventListener("click", () =>
-  action("check_update", { repo: byId("update-repo").value }),
-);
+byId("update-check").addEventListener("click", () => action("check_update"));
 byId("update-install").addEventListener("click", () =>
   action("install_update"),
 );

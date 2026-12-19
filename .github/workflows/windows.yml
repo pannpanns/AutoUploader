@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this version to the public release channel
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -11,8 +16,6 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    env:
-      KIRIM_UPDATE_REPO: ${{ vars.UPDATE_RELEASE_REPO }}
     steps:
       - uses: actions/checkout@v4
       - name: Check frontend
@@ -37,7 +40,7 @@ jobs:
       - name: Verify installer and reinstall
         shell: pwsh
         run: |
-          $setup = (Resolve-Path dist/Kirim-Video-Setup.exe).Path
+          $setup = (Resolve-Path dist/Lintas-Klip-Setup.exe).Path
           $exe = Join-Path $env:LOCALAPPDATA 'Programs/Kirim Video/auto-uploader.exe'
           $expected = (Get-FileHash target/release/auto-uploader.exe).Hash
           foreach ($attempt in 1..2) {
@@ -47,12 +50,31 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Kirim-Video-Windows-Installer
-          path: dist/Kirim-Video-Setup.exe
+          name: Lintas-Klip-Windows-Installer
+          path: dist/Lintas-Klip-Setup.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: AutoUploader-Windows-x64
           path: target/release/auto-uploader.exe
           if-no-files-found: error
+
+
+      - name: Publish binaries
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          RELEASE_REPO: pannpanns/lintas-klip-releases
+        run: |
+          if (-not $env:GH_TOKEN) { throw 'Set PUBLIC_RELEASE_TOKEN for the public release repository.' }
+          $visibility = gh repo view $env:RELEASE_REPO --json visibility --jq '.visibility'
+          if ($LASTEXITCODE -ne 0 -or $visibility -ne 'PUBLIC') { throw 'Public release repository not verified.' }
+          $line = Get-Content Cargo.toml | Select-String '^version = "([0-9.]+)"$' | Select-Object -First 1
+          if (-not $line) { throw 'Version is missing from Cargo.toml' }
+          $tag = 'v' + $line.Matches[0].Groups[1].Value
+          gh release create $tag dist/Lintas-Klip-Setup.exe target/release/auto-uploader.exe --repo $env:RELEASE_REPO --title "Lintas Klip $tag" --notes 'Paket Windows x64.' --draft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit $tag --repo $env:RELEASE_REPO --draft=false --latest
+          exit $LASTEXITCODE
 
