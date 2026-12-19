@@ -15,15 +15,41 @@ jobs:
       KIRIM_UPDATE_REPO: ${{ vars.UPDATE_RELEASE_REPO }}
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Rust
-        run: rustup update stable
       - name: Test
         run: cargo +stable test
       - name: Build release
         run: cargo +stable build --release --locked
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            choco install innosetup --version=6.4.3 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $versionLine = Get-Content Cargo.toml | Select-String '^version = "([0-9.]+)"$' | Select-Object -First 1
+          if (-not $versionLine) { throw 'Version is missing from Cargo.toml' }
+          $version = $versionLine.Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$version" installer/windows.iss
+          exit $LASTEXITCODE
+      - name: Verify installer and reinstall
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path dist/Kirim-Video-Setup.exe).Path
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs/Kirim Video/auto-uploader.exe'
+          $expected = (Get-FileHash target/release/auto-uploader.exe).Hash
+          foreach ($attempt in 1..2) {
+            $install = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -WindowStyle Hidden -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "Installer failed with $($install.ExitCode)" }
+            if ((Get-FileHash -LiteralPath $exe).Hash -ne $expected) { throw 'Installed executable differs from release build' }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kirim-Video-Windows-Installer
+          path: dist/Kirim-Video-Setup.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: AutoUploader-Windows-x64
           path: target/release/auto-uploader.exe
           if-no-files-found: error
-

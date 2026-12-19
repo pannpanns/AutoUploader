@@ -1,6 +1,6 @@
 [package]
 name = "auto-uploader"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 
 [dependencies]
@@ -13,4 +13,5 @@ base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.3"
 open = "5"
+
 

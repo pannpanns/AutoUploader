@@ -1,22 +1,35 @@
 # Kirim Video
 
-Unduh artefak **AutoUploader-Windows-x64** dari build sukses di tab **Actions**, ekstrak ZIP, lalu jalankan auto-uploader.exe dari folder yang bisa ditulis.
+Pilih satu video dan kirim ke YouTube serta TikTok dari aplikasi Windows. TikTok menerima video sebagai draf. Buka notifikasi di TikTok untuk menyelesaikan posting.
 
-## OAuth browser
+## Instal Windows
 
-- **YouTube** memerlukan Google Cloud OAuth Client ID bertipe **Desktop app** dan YouTube Data API. Gunakan consent screen dan test user sesuai konfigurasi proyek. Tekan **Hubungkan akun YouTube**, pilih JSON OAuth client yang diunduh dari Google Cloud, lalu beri izin di browser. Scope yang digunakan adalah youtube.upload.
-- **TikTok** memerlukan Login Kit Desktop dan Content Posting API. Daftarkan redirect URI http://127.0.0.1:*/callback/ dan minta akses scope video.upload serta user.info.basic. Deploy broker/tiktok-worker.mjs ke Cloudflare Workers dengan secret TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, dan PAIRING_KEY (kode pairing acak minimal 24 karakter). Masukkan Client key, URL HTTPS Worker, dan kode pairing di aplikasi. Tekan **Hubungkan akun TikTok**.
-- Access token hanya disimpan di memori. Login lagi melalui browser saat sesi baru atau token kedaluwarsa. Client secret TikTok berada di broker. Kode pairing tidak disimpan ke disk.
-- Selesaikan posting draf di kotak masuk TikTok. Gunakan **Periksa status** untuk memeriksa hasilnya.
+Di tab **Actions**, buka build Windows yang berhasil dan unduh **Kirim-Video-Windows-Installer**. Ekstrak ZIP, jalankan **Kirim-Video-Setup.exe**, lalu buka **Kirim Video** dari Start Menu. Installer memasang aplikasi hanya untuk akun Windows yang sedang dipakai. Versi installer berikutnya bisa dipasang langsung di atas versi ini.
 
-[OAuth Desktop Google](https://developers.google.com/identity/protocols/oauth2/native-app) · [Login Kit Desktop TikTok](https://developers.tiktok.com/docs/en/login-kit-desktop)
+Jika sebelumnya menjalankan versi portable dari ZIP, pindah ke shortcut Start Menu setelah memasang installer. Pengaturan aplikasi memakai nama aplikasi yang sama.
+
+## Hubungkan YouTube
+
+1. Di [Google Cloud](https://console.cloud.google.com/apis/library/youtube.googleapis.com), pilih atau buat proyek dan aktifkan **YouTube Data API v3**.
+2. Di **Google Auth Platform**, lengkapi **Branding**, **Audience**, dan **Data Access**. Tambahkan scope youtube.upload. Jika app berstatus **Testing**, tambahkan akun Google yang mengelola channel di **Audience → Test users**.
+3. Di [Clients](https://console.cloud.google.com/auth/clients), pilih **Create client**, lalu pilih tipe **Desktop app**. Unduh JSON kredensial ke komputer.
+4. Di Kirim Video, buka **Akun & panduan → YouTube → Hubungkan akun YouTube**. Pilih JSON yang diunduh. Di browser, login dengan akun pengelola channel, beri izin unggah, lalu kembali ke aplikasi.
+5. Untuk percobaan pertama, pilih visibilitas **Pribadi** dan periksa video dari YouTube Studio setelah pengiriman.
+
+Jika browser menampilkan akses diblokir, periksa apakah akun Google yang dipilih tercantum sebagai test user dan OAuth client bertipe Desktop app. [Dokumentasi OAuth Desktop](https://developers.google.com/identity/protocols/oauth2/native-app)
+
+## Hubungkan TikTok
+
+1. Buat app Desktop di [TikTok for Developers](https://developers.tiktok.com/apps/). Tambahkan **Login Kit** serta **Content Posting API** dan ajukan izin video.upload serta user.info.basic.
+2. Di Login Kit Desktop, daftarkan redirect URI **http://127.0.0.1:*/callback/**. Salin **Client key** untuk aplikasi dan **Client secret** untuk broker.
+3. Di Cloudflare Workers, buat Worker dan deploy [broker/tiktok-worker.mjs](broker/tiktok-worker.mjs). Tambahkan tiga secret pada pengaturan Worker, yaitu TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, dan PAIRING_KEY. Gunakan kode pairing acak minimal 24 karakter. Salin URL HTTPS Worker yang sudah dideploy.
+4. Di Kirim Video, buka **Akun & panduan → TikTok**. Isi **Client key**, **URL broker HTTPS**, dan **Kode pairing**. Klik **Hubungkan akun TikTok**, lalu izinkan akses di browser.
+5. Setelah pengiriman, buka notifikasi TikTok untuk menyelesaikan posting. Gunakan **Periksa status** di Kirim Video untuk melihat hasilnya.
+
+Broker memerlukan akun hosting dan kredensial dari app TikTok milikmu. Client secret tetap berada di Worker. Access token disimpan selama aplikasi berjalan. Hubungkan ulang lewat browser setelah token kedaluwarsa atau ketika memulai sesi baru. [Dokumentasi Login Kit Desktop](https://developers.tiktok.com/docs/en/login-kit-desktop)
 
 ## Pembaruan
 
-Tetapkan repositori rilis publik dalam variabel Actions UPDATE_RELEASE_REPO sebelum build, atau isi pemilik/repositori di menu **Pembaruan**. Unggah auto-uploader.exe sebagai aset GitHub Release dengan tag numerik, misalnya v0.2.1. Kode sumber dapat tetap di repositori privat terpisah.
+Installer baru dapat dijalankan di atas instalasi yang lama. Untuk pembaruan dari dalam aplikasi, tetapkan repositori rilis GitHub publik melalui **Pembaruan** atau variabel Actions UPDATE_RELEASE_REPO, lalu unggah aset auto-uploader.exe pada tag versi numerik, misalnya v0.3.1. Jika sumber rilis telah diisi, aplikasi memeriksa pembaruan ketika dibuka. **Pasang dan mulai ulang** mengganti executable setelah unduhan terverifikasi. Kode sumber tetap bisa berada di repo privat.
 
-Pilih **Periksa pembaruan**. Bila ada versi baru, aplikasi mengunduhnya dan memeriksa ukuran serta digest SHA-256 dari metadata GitHub. Pilih **Pasang dan mulai ulang** untuk mengganti file executable dari dalam aplikasi. Helper menyimpan salinan executable sebelumnya. Build v0.1.0 perlu diganti sekali secara manual karena belum memiliki pembaru.
-
-## Build
-
-GitHub Actions menguji dan menghasilkan executable Windows x64. Kredensial OAuth tidak dibutuhkan saat build.
+Workflow mengompilasi versi Windows x64, membuat installer per pengguna, memeriksa pemasangan ulang, dan mengunggah installer serta executable sebagai artefak.

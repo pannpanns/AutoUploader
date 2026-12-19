@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod upload;
+mod design;
 mod oauth;
 #[cfg(windows)]
 mod updater;
@@ -31,6 +32,7 @@ struct App {
     draft: Draft,
     tokens: [String; 2],
     settings: bool,
+    account_tab: usize,
     tx: mpsc::Sender<(usize, State)>,
     rx: mpsc::Receiver<(usize, State)>,
     checking: bool,
@@ -51,10 +53,7 @@ struct App {
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let mut visuals = egui::Visuals::light();
-        visuals.panel_fill = Color32::from_rgb(245, 247, 250);
-        visuals.selection.bg_fill = Color32::from_rgb(36, 87, 197);
-        cc.egui_ctx.set_visuals(visuals);
+        design::install(&cc.egui_ctx);
         let mut draft: Draft = cc.storage.and_then(|storage| eframe::get_value(storage, eframe::APP_KEY)).unwrap_or_default();
         for state in &mut draft.states {
             if matches!(state, State::Sending(_) | State::Processing) {
@@ -64,7 +63,7 @@ impl App {
         let (tx, rx) = mpsc::channel();
         let (auth_tx, auth_rx) = mpsc::channel();
         let read = |key| cc.storage.and_then(|store| store.get_string(key)).unwrap_or_default();
-        let mut app = Self { draft, tokens: Default::default(), settings: false, tx, rx, checking: false,
+        let mut app = Self { draft, tokens: Default::default(), settings: false, account_tab: 0, tx, rx, checking: false,
             auth_tx, auth_rx, connecting: [false; 2], auth_message: Default::default(),
             google_path: cc.storage.and_then(|store| eframe::get_value(store, "google_path")),
             tiktok_key: read("tiktok_key"), tiktok_broker: read("tiktok_broker"), tiktok_pairing: String::new(),
@@ -105,7 +104,7 @@ impl App {
 
     fn send(&mut self, platform: usize, ctx: &egui::Context) {
         let Some(path) = self.draft.path.clone() else { return; };
-        if self.tokens[platform].trim().is_empty() { self.settings = true; return; }
+        if self.tokens[platform].trim().is_empty() { self.account_tab = platform; self.settings = true; return; }
         let job = Job { path, title: self.draft.title.trim().into(), description: self.draft.description.clone(),
             privacy: self.draft.privacy.clone(), made_for_kids: self.draft.kids.unwrap_or(false) };
         self.draft.states[platform] = State::Sending(0);
@@ -118,7 +117,7 @@ impl App {
     }
 
     fn check(&mut self, id: String, ctx: &egui::Context) {
-        if self.tokens[1].trim().is_empty() { self.settings = true; return; }
+        if self.tokens[1].trim().is_empty() { self.account_tab = 1; self.settings = true; return; }
         self.checking = true;
         let (tx, ctx, token) = (self.tx.clone(), ctx.clone(), self.tokens[1].trim().to_owned());
         std::thread::spawn(move || {
@@ -133,18 +132,36 @@ impl App {
 
     fn platform(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, i: usize) {
         let name = if i == 0 { "YouTube" } else { "TikTok" };
-        egui::Frame::group(ui.style()).fill(Color32::WHITE).inner_margin(16).show(ui, |ui| {
-            ui.set_min_width((ui.available_width() - 2.0).max(0.0));
-            ui.heading(name);
-            ui.add_space(6.0);
+        design::card().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                design::icon(ui, i);
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(name).size(17.0).strong());
+                    design::muted(ui, if i == 0 { "Unggah video" } else { "Kirim sebagai draf" });
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    match &self.draft.states[i] {
+                        State::Ready if self.tokens[i].is_empty() => {
+                            if ui.button("Hubungkan").clicked() { self.account_tab = i; self.settings = true; }
+                        }
+                        state => {
+                            let (label, ink, fill) = platform_status(state);
+                            design::badge(ui, label, ink, fill);
+                        }
+                    }
+                });
+            });
+            ui.add_space(4.0);
             ui.separator();
+            ui.add_space(4.0);
             match self.draft.states[i].clone() {
                 State::Ready if i == 0 => {
-                    ui.label("Judul");
+                    ui.label(RichText::new("Judul").strong());
                     ui.add(egui::TextEdit::singleline(&mut self.draft.title).char_limit(100).desired_width(f32::INFINITY));
-                    ui.label("Deskripsi");
+                    ui.label(RichText::new("Deskripsi").strong());
                     ui.add(egui::TextEdit::multiline(&mut self.draft.description).desired_rows(2).desired_width(f32::INFINITY));
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         egui::ComboBox::from_id_salt("audience").selected_text(match self.draft.kids {
                             Some(true) => "Untuk anak-anak", Some(false) => "Bukan untuk anak-anak", None => "Pilih audiens",
                         }).show_ui(ui, |ui| {
@@ -159,16 +176,16 @@ impl App {
                         });
                     });
                 }
-                State::Ready => { ui.label("Selesaikan posting dari kotak masuk TikTok setelah draf diterima."); }
+                State::Ready => { design::muted(ui, "Selesaikan posting dari kotak masuk TikTok setelah draf diterima."); }
                 State::Sending(percent) => {
                     ui.label(format!("Mengunggah · {percent}%"));
-                    ui.add(egui::ProgressBar::new(percent as f32 / 100.0));
+                    ui.add(egui::ProgressBar::new(percent as f32 / 100.0).fill(design::BLUE));
                 }
                 State::Processing => { ui.spinner(); ui.label("Sedang diproses"); }
                 State::Failed(message) => {
-                    ui.colored_label(Color32::from_rgb(154, 35, 35), "Gagal");
-                    ui.label(message);
-                    if ui.button("Coba lagi").clicked() { self.send(i, ctx); }
+                    ui.label(RichText::new("Pengiriman gagal").strong());
+                    design::muted(ui, message);
+                    if ui.add(design::primary("Coba lagi")).clicked() { self.send(i, ctx); }
                 }
                 State::Unknown(message) => {
                     ui.label(RichText::new("Perlu diperiksa").strong());
@@ -184,14 +201,138 @@ impl App {
                     ui.label("Buka notifikasi di kotak masuk TikTok.");
                     if ui.add_enabled(!self.checking, egui::Button::new("Periksa status")).clicked() { self.check(id, ctx); }
                 }
-                State::Posted => { ui.colored_label(Color32::DARK_GREEN, "Sudah diposting"); }
-                State::Video(id, mode, processed) => {
-                    ui.colored_label(Color32::DARK_GREEN, if processed && mode == "public" { "Terbit" } else { "Video diterima YouTube" });
+                State::Posted => { design::muted(ui, "TikTok telah mengonfirmasi publikasi."); }
+                State::Video(id, mode, _) => {
                     ui.label(format!("Visibilitas · {}", visibility(&mode)));
                     ui.hyperlink_to("Buka di YouTube", format!("https://www.youtube.com/watch?v={id}"));
                 }
             }
         });
+    }
+
+    fn file_panel(&mut self, ui: &mut egui::Ui, ready: bool, hovering: bool) {
+        design::card().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(RichText::new("File video").size(17.0).strong());
+            let selected = self.draft.path.is_some();
+            let mut choose = false;
+            egui::Frame::new().fill(if hovering { Color32::from_rgb(231, 239, 255) } else { design::PAPER })
+                .stroke(egui::Stroke::new(1.0, if hovering { design::BLUE } else { design::LINE }))
+                .corner_radius(8).inner_margin(16).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(18.0);
+                        design::file_mark(ui);
+                        ui.add_space(4.0);
+                        if let Some(path) = &self.draft.path {
+                            ui.label(RichText::new(path.file_name().unwrap_or_default().to_string_lossy()).strong());
+                            let format = path.extension().unwrap_or_default().to_string_lossy().to_uppercase();
+                            if let Ok(info) = path.metadata() {
+                                design::muted(ui, format!("{format}   ·   {:.1} MB", info.len() as f64 / 1_000_000.0));
+                            } else {
+                                design::muted(ui, "File tidak ditemukan di lokasi semula.");
+                            }
+                        } else {
+                            ui.label(RichText::new("Seret video ke sini").strong());
+                            design::muted(ui, "MP4, MOV, atau WebM");
+                        }
+                        if ready {
+                            choose = ui.button(if selected { "Ganti video" } else { "Pilih video" }).clicked();
+                        }
+                        ui.add_space(14.0);
+                    });
+                });
+            if choose {
+                if let Some(path) = rfd::FileDialog::new().add_filter("Video", &["mp4", "mov", "webm"]).pick_file() {
+                    self.select(path);
+                }
+            }
+        });
+    }
+
+    fn accounts(&mut self, ctx: &egui::Context) {
+        let mut open = self.settings;
+        egui::Window::new("Akun & panduan").open(&mut open).collapsible(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).default_width(510.0).show(ctx, |ui| {
+                egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 130.0).max(240.0)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.account_tab, 0, "YouTube");
+                        ui.selectable_value(&mut self.account_tab, 1, "TikTok");
+                    });
+                    ui.separator();
+                    let i = self.account_tab;
+                    ui.horizontal(|ui| {
+                        design::icon(ui, i);
+                        ui.vertical(|ui| {
+                            ui.heading(if i == 0 { "Hubungkan YouTube" } else { "Hubungkan TikTok" });
+                            design::muted(ui, if self.tokens[i].is_empty() { "Belum terhubung" } else { "Terhubung untuk sesi ini" });
+                        });
+                    });
+                    if i == 0 {
+                        ui.label(RichText::new("Konfigurasi pertama").strong());
+                        ui.label("1. Buka Google Cloud, pilih proyek, dan aktifkan YouTube Data API v3.");
+                        ui.label("2. Di Google Auth Platform, lengkapi consent screen. Jika masih Testing, tambahkan akunmu di Audience → Test users.");
+                        ui.label("3. Buka Clients, buat OAuth client bertipe Desktop app, lalu unduh file JSON.");
+                        ui.hyperlink_to("Buka Google Cloud", "https://console.cloud.google.com/apis/library/youtube.googleapis.com");
+                        ui.hyperlink_to("Buka halaman OAuth Clients", "https://console.cloud.google.com/auth/clients");
+                        design::muted(ui, "Klik tombol di bawah, pilih JSON jika diminta, lalu login dengan akun yang mengelola channel dan beri izin unggah.");
+                        if ui.add_enabled(!self.connecting[i], design::primary("Hubungkan akun YouTube")).clicked() {
+                            let path = self.google_path.clone().filter(|path| path.is_file()).or_else(||
+                                rfd::FileDialog::new().add_filter("OAuth Desktop client", &["json"]).pick_file());
+                            if let Some(path) = path {
+                                match oauth::google(&path) {
+                                    Ok(provider) => { self.google_path = Some(path); self.connect(i, provider, ctx); }
+                                    Err(message) => self.auth_message[i] = message,
+                                }
+                            }
+                        }
+                        if self.google_path.is_some() && ui.add_enabled(!self.connecting[i], egui::Button::new("Pilih JSON lain")).clicked() {
+                            self.google_path = None;
+                        }
+                    } else {
+                        ui.label(RichText::new("Konfigurasi pertama").strong());
+                        ui.label("1. Buat app Desktop di TikTok for Developers. Tambahkan Login Kit dan Content Posting API.");
+                        ui.label("2. Daftarkan redirect dan minta izin video.upload serta user.info.basic.");
+                        ui.horizontal(|ui| { ui.monospace("http://127.0.0.1:*/callback/"); if ui.button("Salin").clicked() { ctx.copy_text("http://127.0.0.1:*/callback/".into()); } });
+                        ui.label("3. Deploy broker sesuai panduan. Setelah tersedia, isi Client key, URL broker, dan kode pairing di bawah.");
+                        ui.hyperlink_to("Buka TikTok for Developers", "https://developers.tiktok.com/apps/");
+                        ui.hyperlink_to("Buka panduan pemasangan broker", "https://github.com/pannpanns/AutoUploader#hubungkan-tiktok");
+                        ui.label("Client key");
+                        ui.add(egui::TextEdit::singleline(&mut self.tiktok_key).desired_width(370.0));
+                        ui.label("URL broker HTTPS");
+                        ui.add(egui::TextEdit::singleline(&mut self.tiktok_broker).desired_width(370.0));
+                        ui.label("Kode pairing");
+                        ui.add(egui::TextEdit::singleline(&mut self.tiktok_pairing).password(true).desired_width(370.0));
+                        if ui.add_enabled(!self.connecting[i], design::primary("Hubungkan akun TikTok")).clicked() {
+                            match oauth::tiktok(&self.tiktok_key, &self.tiktok_broker, &self.tiktok_pairing) {
+                                Ok(provider) => self.connect(i, provider, ctx),
+                                Err(message) => self.auth_message[i] = message,
+                            }
+                        }
+                    }
+                    if !self.auth_message[i].is_empty() {
+                        ui.separator();
+                        design::muted(ui, self.auth_message[i].clone());
+                    }
+                });
+            });
+        self.settings = open;
+    }
+
+}
+
+fn platform_status(state: &State) -> (&'static str, Color32, Color32) {
+    let blue = Color32::from_rgb(234, 240, 255);
+    let green = Color32::from_rgb(231, 245, 235);
+    match state {
+        State::Ready => ("Terhubung", design::GREEN, green),
+        State::Sending(_) => ("Mengunggah", design::BLUE, blue),
+        State::Processing => ("Diproses", design::BLUE, blue),
+        State::Failed(_) => ("Gagal", design::RED, Color32::from_rgb(252, 236, 236)),
+        State::Unknown(_) => ("Perlu diperiksa", design::MUTED, design::PAPER),
+        State::Draft(_) => ("Draf terkirim", design::BLUE, blue),
+        State::Posted => ("Sudah diposting", design::GREEN, green),
+        State::Video(_, mode, processed) => (if *processed && mode == "public" { "Terbit" } else { "Video diterima" }, design::GREEN, green),
     }
 }
 
@@ -236,96 +377,81 @@ impl eframe::App for App {
             if let Some(path) = dropped { self.select(path); }
         }
 
-        egui::TopBottomPanel::bottom("actions").frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(16))
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if ui.button("Akses akun").clicked() { self.settings = true; }
+        let connected = self.tokens.iter().filter(|token| !token.is_empty()).count();
+        egui::TopBottomPanel::top("toolbar").frame(design::toolbar()).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                design::icon(ui, 2);
+                ui.label(RichText::new("Kirim Video").size(19.0).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Akun & panduan").clicked() { self.settings = true; }
                     #[cfg(windows)]
                     if ui.button("Pembaruan").clicked() { self.update_panel = true; }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ready {
-                            let valid = self.draft.path.is_some() && !self.draft.title.trim().is_empty() && self.draft.kids.is_some();
-                            if ui.add_enabled(valid, egui::Button::new(RichText::new("Kirim ke 2 platform").color(Color32::WHITE))
-                                .fill(Color32::from_rgb(36, 87, 197))).clicked() {
-                                if self.tokens.iter().any(|token| token.trim().is_empty()) { self.settings = true; }
-                                else { self.send(0, ctx); self.send(1, ctx); }
-                            }
-                        } else if ui.add_enabled(!busy && !self.checking, egui::Button::new("Unggah video lain")).clicked() {
-                            self.draft = Draft::default();
-                        }
-                    });
                 });
             });
+        });
+        egui::TopBottomPanel::bottom("actions").frame(design::toolbar()).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ready {
+                    design::muted(ui, format!("{connected} dari 2 akun terhubung"));
+                } else {
+                    design::muted(ui, if busy { "Pengiriman sedang berjalan" } else { "Lihat hasil di tiap platform" });
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ready {
+                        let valid = self.draft.path.as_ref().is_some_and(|p| p.is_file())
+                            && !self.draft.title.trim().is_empty() && self.draft.kids.is_some();
+                        if connected < 2 {
+                            if ui.add(design::primary("Hubungkan akun")).clicked() {
+                                self.account_tab = if self.tokens[0].is_empty() { 0 } else { 1 };
+                                self.settings = true;
+                            }
+                        } else if ui.add_enabled(valid, design::primary("Kirim ke 2 platform"))
+                            .on_disabled_hover_text("Pilih file, isi judul, dan tentukan audiens YouTube.").clicked() {
+                            self.send(0, ctx);
+                            self.send(1, ctx);
+                        }
+                    } else if ui.add_enabled(!busy && !self.checking, egui::Button::new("Unggah video lain")).clicked() {
+                        self.draft = Draft::default();
+                    }
+                });
+            });
+        });
 
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(245, 247, 250)).inner_margin(28))
+        let hovering = ready && ctx.input(|input| !input.raw.hovered_files.is_empty());
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(design::PAPER).inner_margin(30))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.label(RichText::new(if ready { "Unggah video baru" } else { "Hasil pengiriman" }).size(30.0).strong());
+                    ui.label(RichText::new(if ready { "Unggah video baru" } else { "Hasil pengiriman" }).size(34.0).strong());
+                    design::muted(ui, if ready { "Pilih file, lalu tinjau pengaturan unggahnya." }
+                        else { "Status YouTube dan TikTok diperbarui secara terpisah." });
                     ui.add_space(16.0);
-                    ui.columns(2, |columns| {
-                        let [left, right] = columns else { unreachable!() };
-                        egui::Frame::group(left.style()).fill(Color32::WHITE).inner_margin(16).show(left, |ui| {
-                            ui.set_min_width((ui.available_width() - 2.0).max(0.0));
-                            ui.heading("File video");
-                            if let Some(path) = &self.draft.path {
-                                ui.add_space(8.0);
-                                ui.label(RichText::new(path.file_name().unwrap_or_default().to_string_lossy()).strong());
-                                if let Ok(info) = path.metadata() { ui.label(format!("{:.1} MB", info.len() as f64 / 1_000_000.0)); }
-                            } else { ui.label("Seret video dari File Explorer."); }
-                            if ready && ui.button(if self.draft.path.is_some() { "Ganti video" } else { "Pilih video" }).clicked() {
-                                if let Some(path) = rfd::FileDialog::new().add_filter("Video", &["mp4", "mov", "webm"]).pick_file() {
-                                    self.select(path);
-                                }
-                            }
-                            if !ready && !busy {
-                                ui.small("Untuk hasil yang belum pasti, cek akun tujuan sebelum mengirim video yang sama.");
-                            }
+                    let full = ui.available_width();
+                    if full < 730.0 {
+                        self.file_panel(ui, ready, hovering);
+                        ui.add_space(14.0);
+                        self.platform(ui, ctx, 0);
+                        self.platform(ui, ctx, 1);
+                    } else {
+                        let left = (full * 0.35).clamp(260.0, 405.0);
+                        ui.horizontal_top(|ui| {
+                            ui.allocate_ui_with_layout(egui::vec2(left, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                ui.set_width(left);
+                                self.file_panel(ui, ready, hovering);
+                            });
+                            ui.add_space(10.0);
+                            let right = ui.available_width();
+                            ui.allocate_ui_with_layout(egui::vec2(right, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                ui.set_width(right);
+                                self.platform(ui, ctx, 0);
+                                ui.add_space(4.0);
+                                self.platform(ui, ctx, 1);
+                            });
                         });
-                        self.platform(right, ctx, 0);
-                        right.add_space(12.0);
-                        self.platform(right, ctx, 1);
-                    });
+                    }
                 });
             });
 
-        let mut account_window = self.settings;
-        egui::Window::new("Akses akun").open(&mut account_window).collapsible(false).show(ctx, |ui| {
-            ui.heading("YouTube");
-            ui.label(if self.tokens[0].is_empty() { "Belum terhubung" } else { "Terhubung untuk sesi ini" });
-            if ui.add_enabled(!self.connecting[0], egui::Button::new("Hubungkan akun YouTube")).clicked() {
-                let path = self.google_path.clone().filter(|path| path.is_file()).or_else(||
-                    rfd::FileDialog::new().add_filter("OAuth Desktop client", &["json"]).pick_file());
-                if let Some(path) = path {
-                    match oauth::google(&path) {
-                        Ok(provider) => { self.google_path = Some(path); self.connect(0, provider, ctx); }
-                        Err(message) => self.auth_message[0] = message,
-                    }
-                }
-            }
-            if self.google_path.is_some() && ui.add_enabled(!self.connecting[0], egui::Button::new("Ganti konfigurasi Google")).clicked() {
-                self.google_path = None;
-            }
-            ui.small(&self.auth_message[0]);
-            ui.separator();
-            ui.heading("TikTok");
-            ui.label(if self.tokens[1].is_empty() { "Belum terhubung" } else { "Terhubung untuk sesi ini" });
-            ui.collapsing("Konfigurasi broker TikTok", |ui| {
-                ui.label("Client key");
-                ui.text_edit_singleline(&mut self.tiktok_key);
-                ui.label("URL broker HTTPS");
-                ui.text_edit_singleline(&mut self.tiktok_broker);
-                ui.label("Kode pairing broker");
-                ui.add(egui::TextEdit::singleline(&mut self.tiktok_pairing).password(true));
-            });
-            if ui.add_enabled(!self.connecting[1], egui::Button::new("Hubungkan akun TikTok")).clicked() {
-                match oauth::tiktok(&self.tiktok_key, &self.tiktok_broker, &self.tiktok_pairing) {
-                    Ok(provider) => self.connect(1, provider, ctx),
-                    Err(message) => self.auth_message[1] = message,
-                }
-            }
-            ui.small(&self.auth_message[1]);
-        });
-        self.settings = account_window;
+        self.accounts(ctx);
 
         #[cfg(windows)]
         {
@@ -361,3 +487,4 @@ fn main() -> eframe::Result {
         ..Default::default()
     }, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
+
