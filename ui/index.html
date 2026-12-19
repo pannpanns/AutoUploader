@@ -37,7 +37,6 @@
       <section id="upload-page">
         <header class="masthead">
           <h1 id="upload-heading">Unggah video</h1>
-          <p id="upload-summary">Kirim satu file ke YouTube dan TikTok.</p>
         </header>
         <div class="workspace">
           <section class="source">
@@ -56,13 +55,9 @@
                 <span class="platform-logo youtube" aria-hidden="true"></span>
                 <div>
                   <h3>YouTube</h3>
-                  <p>Unggah video</p>
                 </div>
                 <span class="status" id="yt-status">Belum terhubung</span>
               </header>
-              <div class="platform-body" id="yt-idle">
-                Pilih video untuk membuka pengaturan YouTube.
-              </div>
               <form class="platform-body fields" id="metadata" hidden>
                 <label
                   >Judul<input
@@ -107,15 +102,14 @@
                 <span class="status" id="tt-status">Belum terhubung</span>
               </header>
               <div class="platform-body" id="tt-idle">
-                Terbitkan dari notifikasi kotak masuk TikTok setelah draf
-                diterima.
+                Posting draf dari notifikasi TikTok.
               </div>
               <div class="platform-body result" id="tt-result" hidden></div>
             </article>
           </section>
         </div>
         <footer class="actions">
-          <p id="action-tip">Mulai dengan memilih video.</p>
+          <p id="action-tip"></p>
           <button class="button primary" id="send" disabled>
             Kirim ke 2 platform <span aria-hidden="true">→</span>
           </button>
@@ -244,3 +238,4 @@
     </main>
   </body>
 </html>
+

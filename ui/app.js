@@ -7,7 +7,6 @@ let account = 0;
 let fileKey = "";
 let initial = true;
 let running = false;
-let nextRefresh = 0;
 
 function navigate(page) {
   for (const name of ["upload", "accounts", "updates"]) {
@@ -89,13 +88,29 @@ function renderPlatform(index) {
     model.checking,
     model.connected[index],
   ]);
-  byId(prefix + "-idle").hidden =
-    state !== "Ready" || (index === 0 && Boolean(model.file));
+  if (index === 1) byId("tt-idle").hidden = state !== "Ready";
   if (index === 0) byId("metadata").hidden = state !== "Ready" || !model.file;
   target.hidden = state === "Ready";
+  if (state === "Sending" && target.dataset.state === "Sending") {
+    updateProgress(target, value);
+    return;
+  }
   if (target.dataset.key === resultKey) return;
   target.dataset.key = resultKey;
+  target.dataset.state = state;
   target.replaceChildren();
+  if (
+    state !== "Ready" &&
+    !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  ) {
+    target.animate?.(
+      [
+        { opacity: 0.6, transform: "translateY(3px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ],
+      { duration: 145, easing: "ease-out" },
+    );
+  }
   const words = {
     Ready: model.connected[index]
       ? ["Terhubung", "ok"]
@@ -114,15 +129,20 @@ function renderPlatform(index) {
   [status.textContent, status.dataset.tone] = words[state];
   switch (state) {
     case "Sending": {
-      paragraph(target, "Transfer video · " + value + "%", true);
-      const progress = document.createElement("progress");
-      progress.max = 100;
-      progress.value = value;
+      const label = document.createElement("strong");
+      label.className = "transfer-label";
+      const progress = document.createElement("div");
+      progress.className = "meter";
+      progress.setAttribute("role", "progressbar");
       progress.setAttribute(
         "aria-label",
         index ? "Progres TikTok" : "Progres YouTube",
       );
-      target.append(progress);
+      progress.setAttribute("aria-valuemin", "0");
+      progress.setAttribute("aria-valuemax", "100");
+      progress.append(document.createElement("span"));
+      target.append(label, progress);
+      updateProgress(target, value);
       break;
     }
     case "Processing":
@@ -178,6 +198,13 @@ function renderPlatform(index) {
   }
 }
 
+function updateProgress(target, value) {
+  const meter = target.querySelector(".meter");
+  meter.setAttribute("aria-valuenow", String(value));
+  meter.firstElementChild.style.width = value + "%";
+  target.querySelector(".transfer-label").textContent = value + "%";
+}
+
 function openAccount(index) {
   chooseAccount(index);
   navigate("accounts");
@@ -207,9 +234,6 @@ function render() {
   byId("upload-heading").textContent = ready
     ? "Unggah video"
     : "Hasil pengiriman";
-  byId("upload-summary").textContent = ready
-    ? "Kirim satu file ke YouTube dan TikTok."
-    : "Pantau hasil pengiriman tiap platform.";
   byId("file-zone").toggleAttribute("data-filled", Boolean(file));
   byId("file-name").textContent = file?.name || "Seret video ke sini";
   byId("file-meta").textContent = file
@@ -266,7 +290,7 @@ function renderAction() {
     send.disabled = false;
   } else {
     byId("action-tip").textContent = !file
-      ? "Mulai dengan memilih video."
+      ? ""
       : !byId("kids").value
         ? "Tentukan audiens YouTube untuk melanjutkan."
         : "";
