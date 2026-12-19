@@ -1,6 +1,6 @@
 # Lintas Klip
 
-Pilih satu video dan kirim ke YouTube serta TikTok. Aplikasi memakai backend Rust dan antarmuka HTML, CSS, serta JavaScript di Microsoft Edge WebView2. TikTok menerima video sebagai draf. Buka notifikasi di TikTok untuk menyelesaikan posting.
+Pilih satu video dan kirim ke YouTube serta TikTok. Aplikasi memakai backend Rust dan antarmuka HTML, CSS, serta JavaScript di Microsoft Edge WebView2. Unggah YouTube dari aplikasi dan selesaikan TikTok di browser atau kirim draf melalui API.
 
 ## Instal Windows
 
@@ -18,7 +18,17 @@ Jika sebelumnya menjalankan versi portable dari ZIP, pindah ke shortcut Start Me
 
 Jika browser menampilkan akses diblokir, periksa apakah akun Google yang dipilih tercantum sebagai test user dan OAuth client bertipe Desktop app. [Dokumentasi OAuth Desktop](https://developers.google.com/identity/protocols/oauth2/native-app)
 
+## Unggah ke Shorts
+
+Pilih **Shorts** di format YouTube. Aplikasi mengecek rasio dan durasi setelah preview siap. Shorts perlu video vertikal atau persegi berdurasi maksimal tiga menit. YouTube menentukan kategori akhir. Gunakan **Klasifikasi otomatis** untuk video lain atau saat metadata video tidak dapat dibaca. [Panduan YouTube Shorts](https://support.google.com/youtube/answer/12779649)
+
+## TikTok Studio tanpa API
+
+Pilih **TikTok Studio · browser**, lalu klik **Unggah & buka TikTok**. Aplikasi mulai mengunggah ke YouTube dan membuka halaman unggah TikTok Studio di browser. Aplikasi juga menyalin lokasi file jika clipboard tersedia. Di Studio, pilih video dan tempel lokasi tadi dengan Ctrl+V di dialog pemilih file lalu selesaikan posting. Mode Studio tidak memerlukan client key atau broker. [TikTok Studio](https://www.tiktok.com/tiktokstudio)
+
 ## Hubungkan TikTok
+
+Alur API ini opsional. Pilih **API · kirim draf** jika ingin mengirim draf langsung dari aplikasi.
 
 1. Buat app Desktop di [TikTok for Developers](https://developers.tiktok.com/apps/). Tambahkan **Login Kit** serta **Content Posting API** dan ajukan izin video.upload serta user.info.basic.
 2. Di Login Kit Desktop, daftarkan redirect URI **http://127.0.0.1:*/callback/**. Salin **Client key** untuk aplikasi dan **Client secret** untuk broker.

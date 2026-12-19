@@ -15,6 +15,7 @@ struct Settings {
     google: Option<PathBuf>,
     tiktok_key: String,
     tiktok_broker: String,
+    tiktok_api: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -105,7 +106,7 @@ fn snapshot(app: Managed<'_, Shared>) -> serde_json::Value {
         "connected": s.tokens.iter().map(|token| !token.is_empty()).collect::<Vec<_>>(),
         "connecting": s.connecting, "authNotes":s.auth_notes,
         "googleConfigured":s.saved.settings.google.as_ref().is_some_and(|path| path.is_file()),
-        "tiktokKey":s.saved.settings.tiktok_key, "tiktokBroker":s.saved.settings.tiktok_broker,
+        "tiktokKey":s.saved.settings.tiktok_key, "tiktokBroker":s.saved.settings.tiktok_broker, "tiktokApi":s.saved.settings.tiktok_api,
         "updating":s.updating,
         "updateNote":s.update_note, "updateReady":s.update_ready.is_some(), "version":env!("CARGO_PKG_VERSION"),
     })
@@ -149,33 +150,112 @@ fn reset_work(app: Managed<'_, Shared>) -> Result<(), String> {
 }
 
 #[derive(Deserialize)]
-struct Details { title: String, description: String, privacy: String, kids: Option<bool> }
+struct ShortsFile {
+    width: u32,
+    height: u32,
+    seconds: f64,
+}
+
+impl ShortsFile {
+    fn eligible(&self) -> bool {
+        self.width > 0 && self.height >= self.width
+            && self.seconds.is_finite() && self.seconds > 0.0 && self.seconds <= 180.0
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Details {
+    title: String,
+    description: String,
+    privacy: String,
+    kids: Option<bool>,
+    tiktok_api: bool,
+    shorts: Option<ShortsFile>,
+    require_shorts: bool,
+}
+
+const TIKTOK_STUDIO_UPLOAD: &str = "https://www.tiktok.com/tiktokstudio/upload";
+
+fn copy_video_path(path: &std::path::Path) -> Result<(), String> {
+    arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(path.to_string_lossy().into_owned()))
+        .map_err(|_| "Lokasi video tidak dapat disalin.".into())
+}
+
+#[tauri::command]
+fn copy_studio_video(app: Managed<'_, Shared>) -> Result<(), String> {
+    let session = app.lock().unwrap();
+    let path = &session.saved.work.as_ref().filter(|work| work.path.is_file())
+        .ok_or("File video tidak ditemukan.")?.path;
+    copy_video_path(path)
+}
+
+#[tauri::command]
+fn reopen_studio() -> Result<(), String> {
+    open::that(TIKTOK_STUDIO_UPLOAD).map_err(|_| "TikTok Studio tidak dapat dibuka.".into())
+}
+
+#[tauri::command]
+fn switch_tiktok_to_studio(app: Managed<'_, Shared>) -> Result<(), String> {
+    let mut session = app.lock().unwrap();
+    if !matches!(session.saved.states[1], State::Failed(_)) {
+        return Err("TikTok belum mengonfirmasi kegagalan.".into());
+    }
+    let path = &session.saved.work.as_ref().filter(|work| work.path.is_file())
+        .ok_or("File video tidak ditemukan.")?.path;
+    reopen_studio()?;
+    let copied = copy_video_path(path).is_ok();
+    session.saved.states[1] = State::Studio(copied);
+    session.saved.settings.tiktok_api = false;
+    session.save();
+    Ok(())
+}
 
 #[tauri::command]
 fn send_video(app: Managed<'_, Shared>, details: Option<Details>, retry: Option<usize>) -> Result<(), String> {
     let mut s = app.lock().unwrap();
     let Some(mut work) = s.saved.work.clone() else { return Err("Pilih file video dahulu.".into()); };
-    let targets: Vec<usize> = match retry {
-        Some(index) if index < 2 && matches!(s.saved.states[index], State::Failed(_)) => vec![index],
-        Some(_) => return Err("Platform belum mengonfirmasi kegagalan.".into()),
-        None if s.saved.states.iter().all(|state| matches!(state, State::Ready)) => vec![0, 1],
-        None => return Err("Pengiriman ini sudah dimulai.".into()),
-    };
-    if targets.iter().any(|index| s.tokens[*index].is_empty()) { return Err("Hubungkan akun tujuan dahulu.".into()); }
-    if retry.is_none() {
-        let details = details.ok_or("Isi pengaturan YouTube dahulu.")?;
-        let title = details.title.trim();
-        if title.is_empty() || title.chars().count() > 100 || details.description.len() > 5000
-            || !matches!(details.privacy.as_str(), "public" | "unlisted" | "private") {
-            return Err("Periksa judul, deskripsi, dan visibilitas YouTube.".into());
-        }
-        work.title = title.into();
-        work.description = details.description;
-        work.privacy = details.privacy;
-        work.kids = details.kids.ok_or("Pilih audiens YouTube dahulu.")?;
-        s.saved.work = Some(work.clone());
-    }
     if !work.path.is_file() { return Err("File video tidak ditemukan.".into()); }
+    let targets = match retry {
+        Some(index) if index < 2 && matches!(s.saved.states[index], State::Failed(_)) => {
+            if s.tokens[index].is_empty() { return Err("Hubungkan akun tujuan dahulu.".into()); }
+            vec![index]
+        }
+        Some(_) => return Err("Platform belum mengonfirmasi kegagalan.".into()),
+        None => {
+            if s.saved.states.iter().any(|state| !matches!(state, State::Ready)) {
+                return Err("Pengiriman ini sudah dimulai.".into());
+            }
+            let details = details.ok_or("Isi pengaturan YouTube dahulu.")?;
+            let title = details.title.trim();
+            if title.is_empty() || title.chars().count() > 100 || details.description.len() > 5000
+                || !matches!(details.privacy.as_str(), "public" | "unlisted" | "private") {
+                return Err("Periksa judul, deskripsi, dan visibilitas YouTube.".into());
+            }
+            if details.require_shorts && !details.shorts.as_ref().is_some_and(ShortsFile::eligible) {
+                return Err("Shorts perlu video vertikal atau persegi dengan durasi maksimal 3 menit.".into());
+            }
+            if s.tokens[0].is_empty() || (details.tiktok_api && s.tokens[1].is_empty()) {
+                return Err("Hubungkan akun tujuan dahulu.".into());
+            }
+
+            work.title = title.into();
+            work.description = details.description;
+            work.privacy = details.privacy;
+            work.kids = details.kids.ok_or("Pilih audiens YouTube dahulu.")?;
+            let targets = if details.tiktok_api {
+                vec![0, 1]
+            } else {
+                reopen_studio()?;
+                let copied = copy_video_path(&work.path).is_ok();
+                s.saved.states[1] = State::Studio(copied);
+                vec![0]
+            };
+            s.saved.settings.tiktok_api = details.tiktok_api;
+            s.saved.work = Some(work.clone());
+            targets
+        }
+    };
     for &i in &targets { s.saved.states[i] = State::Sending(0); }
     s.save();
     for i in targets {
@@ -342,8 +422,24 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![snapshot, choose_video, preview_source, open_source, reset_work, send_video, check_tiktok,
+        .invoke_handler(tauri::generate_handler![snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
             connect_google, connect_tiktok, check_update, install_update, open_resource, open_youtube])
         .run(tauri::generate_context!())
         .expect("Lintas Klip tidak dapat dimulai");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ShortsFile;
+
+    #[test]
+    fn shorts_use_aspect_ratio_and_duration() {
+        let eligible = |width, height, seconds| ShortsFile { width, height, seconds }.eligible();
+        assert!(eligible(1080, 1920, 93.0));
+        assert!(eligible(1080, 1080, 180.0));
+        assert!(!eligible(1920, 1080, 60.0));
+        assert!(!eligible(1080, 1920, 180.01));
+        assert!(!eligible(0, 1920, 15.0));
+        assert!(!eligible(1080, 1920, f64::NAN));
+    }
 }

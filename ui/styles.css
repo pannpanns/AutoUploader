@@ -702,3 +702,15 @@ main > section:not([hidden]) {
 .file-zone[data-filled] .preview {
   aspect-ratio: 16 / 10;
 }
+
+.field-hint {
+  margin: -5px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.result-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

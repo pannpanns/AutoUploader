@@ -20,6 +20,7 @@ pub enum State {
     Failed(String),
     Unknown(String),
     Draft(String),
+    Studio(bool),
     Posted,
     Video(String, String, bool),
 }

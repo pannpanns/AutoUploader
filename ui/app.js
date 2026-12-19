@@ -46,12 +46,14 @@ function notify(message) {
 }
 
 async function action(command, args = {}) {
-  if (!invoke) return;
+  if (!invoke) return false;
   try {
     await invoke(command, args);
     await refresh();
+    return true;
   } catch (error) {
     notify(error);
+    return false;
   }
 }
 
@@ -90,8 +92,14 @@ function renderPlatform(index) {
     value,
     model.checking,
     model.connected[index],
+    index === 1 && usingTikTokApi(),
   ]);
-  if (index === 1) byId("tt-idle").hidden = state !== "Ready";
+  if (index === 1) {
+    byId("tt-idle").hidden = state !== "Ready";
+    byId("tiktok-hint").textContent = usingTikTokApi()
+      ? "Selesaikan draf dari notifikasi TikTok."
+      : "Pilih video dan posting di TikTok Studio.";
+  }
   if (index === 0) byId("metadata").hidden = state !== "Ready" || !model.file;
   target.hidden = state === "Ready";
   if (state === "Sending" && target.dataset.state === "Sending") {
@@ -115,14 +123,18 @@ function renderPlatform(index) {
     );
   }
   const words = {
-    Ready: model.connected[index]
-      ? ["Terhubung", "ok"]
-      : ["Belum terhubung", ""],
+    Ready:
+      index === 1 && !usingTikTokApi()
+        ? ["Browser", ""]
+        : model.connected[index]
+          ? ["Terhubung", "ok"]
+          : ["Belum terhubung", ""],
     Sending: ["Mengunggah", "active"],
     Processing: ["Diproses", "active"],
     Failed: ["Gagal", "error"],
     Unknown: ["Perlu diperiksa", ""],
     Draft: ["Draf terkirim", "active"],
+    Studio: ["Selesaikan di Studio", "active"],
     Posted: ["Sudah diposting", "ok"],
     Video: [
       value?.[2] && value?.[1] === "public" ? "Terbit" : "Video diterima",
@@ -153,8 +165,10 @@ function renderPlatform(index) {
       break;
     case "Failed":
       paragraph(target, value);
+      const actions = document.createElement("div");
+      actions.className = "result-actions";
       resultButton(
-        target,
+        actions,
         "Coba lagi",
         () =>
           model.connected[index]
@@ -162,6 +176,15 @@ function renderPlatform(index) {
             : openAccount(index),
         true,
       );
+      if (index === 1) {
+        resultButton(actions, "Pakai TikTok Studio", async () => {
+          if (await action("switch_tiktok_to_studio")) {
+            byId("tiktok-mode").value = "studio";
+            renderAction();
+          }
+        });
+      }
+      target.append(actions);
       break;
     case "Unknown":
       paragraph(target, value);
@@ -175,6 +198,30 @@ function renderPlatform(index) {
         );
       }
       break;
+    case "Studio": {
+      paragraph(
+        target,
+        value
+          ? "Klik Pilih video di TikTok Studio, lalu tempel lokasi file (Ctrl+V)."
+          : "Pilih video di TikTok Studio. Salin lokasinya jika perlu.",
+      );
+      const actions = document.createElement("div");
+      actions.className = "result-actions";
+      resultButton(actions, "Buka TikTok Studio ↗", () =>
+        action("reopen_studio"),
+      );
+      resultButton(actions, "Salin lokasi", async () => {
+        if (await action("copy_studio_video")) {
+          const label = document.createElement("span");
+          label.setAttribute("role", "status");
+          label.textContent = "Tersalin";
+          actions.querySelector("[role=status]")?.remove();
+          actions.append(label);
+        }
+      });
+      target.append(actions);
+      break;
+    }
     case "Draft":
       paragraph(target, "Selesaikan posting di TikTok", true);
       paragraph(target, "Buka notifikasi draf di kotak masuk TikTok.");
@@ -267,9 +314,7 @@ function render() {
     byId("kids").value = "";
   }
   const ready = model.states.every((state) => state === "Ready");
-  const count = model.connected.filter(Boolean).length;
-  byId("connection-count").textContent = count + " dari 2 akun terhubung";
-  byId("connection-dot").classList.toggle("ready", count === 2);
+  if (initial) byId("tiktok-mode").value = model.tiktokApi ? "api" : "studio";
   byId("upload-heading").textContent = ready
     ? "Unggah video"
     : "Hasil pengiriman";
@@ -312,12 +357,48 @@ function render() {
     model.busy || model.connecting.some(Boolean);
 }
 
+function usingTikTokApi() {
+  return byId("tiktok-mode").value === "api";
+}
+
+function shortsMetadata() {
+  const video = byId("preview-video");
+  if (!video.hasAttribute("src") || video.readyState < 1 || video.error)
+    return null;
+  const { videoWidth: width, videoHeight: height, duration: seconds } = video;
+  return width > 0 && height > 0 && Number.isFinite(seconds) && seconds > 0
+    ? { width, height, seconds }
+    : null;
+}
+
+function shortsEligible(info) {
+  return Boolean(info && info.height >= info.width && info.seconds <= 180);
+}
+
 function renderAction() {
   if (!model) return;
   const ready = model.states.every((state) => state === "Ready");
-  const connected = model.connected.every(Boolean);
+  const connected =
+    model.connected[0] && (!usingTikTokApi() || model.connected[1]);
+  byId("connection-count").textContent = usingTikTokApi()
+    ? model.connected.filter(Boolean).length + " dari 2 akun terhubung"
+    : model.connected[0]
+      ? "YouTube terhubung"
+      : "YouTube belum terhubung";
+  byId("connection-dot").classList.toggle("ready", connected);
+
   const file = model.file;
   const send = byId("send");
+  const shorts = byId("youtube-format").value === "shorts";
+  const info = shortsMetadata();
+  byId("shorts-hint").textContent = !shorts
+    ? "YouTube menentukan kategori dari format video."
+    : !info
+      ? "Shorts perlu video vertikal atau persegi, maksimal 3 menit."
+      : shortsEligible(info)
+        ? "Memenuhi format Shorts."
+        : "Video ini tidak memenuhi format Shorts.";
+
   if (!ready) {
     byId("action-tip").textContent = model.busy
       ? "Pengiriman sedang berjalan."
@@ -325,21 +406,22 @@ function renderAction() {
     send.textContent = "Unggah video lain";
     send.disabled = model.busy;
   } else if (file && !connected) {
-    byId("action-tip").textContent = "Hubungkan akun tujuan untuk melanjutkan.";
-    send.textContent = "Hubungkan akun";
+    const service = model.connected[0] ? "API TikTok" : "YouTube";
+    byId("action-tip").textContent = "";
+    send.textContent = "Hubungkan " + service;
     send.disabled = false;
   } else {
-    byId("action-tip").textContent = !file
-      ? ""
-      : !byId("kids").value
-        ? "Tentukan audiens YouTube untuk melanjutkan."
-        : "";
-    send.textContent = "Kirim ke 2 platform →";
+    byId("action-tip").textContent =
+      file && !byId("kids").value ? "Pilih audiens YouTube." : "";
+    send.textContent = usingTikTokApi()
+      ? "Kirim ke 2 platform →"
+      : "Unggah & buka TikTok ↗";
     send.disabled =
       !file?.bytes ||
       !connected ||
       !byId("kids").value ||
-      !byId("title").value.trim();
+      !byId("title").value.trim() ||
+      (shorts && !shortsEligible(info));
   }
 }
 
@@ -369,20 +451,27 @@ for (const button of document.querySelectorAll("[data-resource]"))
 const preview = byId("preview-video");
 preview.addEventListener("loadedmetadata", () => {
   byId("preview-frame").setAttribute("aria-busy", "false");
+  renderAction();
 });
 preview.addEventListener("error", () => {
   if (preview.hasAttribute("src"))
     previewUnavailable("Format video ini tidak bisa diputar di preview.");
+  renderAction();
 });
 byId("preview-open").addEventListener("click", () => action("open_source"));
 byId("choose").addEventListener("click", () => action("choose_video"));
 byId("metadata").addEventListener("submit", (event) => event.preventDefault());
 byId("metadata").addEventListener("input", renderAction);
+byId("tiktok-mode").addEventListener("change", () => {
+  if (!model) return;
+  renderPlatform(1);
+  renderAction();
+});
 byId("send").addEventListener("click", () => {
   if (!model) return;
   if (!model.states.every((state) => state === "Ready"))
     return action("reset_work");
-  if (!model.connected.every(Boolean))
+  if (!model.connected[0] || (usingTikTokApi() && !model.connected[1]))
     return openAccount(model.connected[0] ? 1 : 0);
   return action("send_video", {
     details: {
@@ -390,6 +479,9 @@ byId("send").addEventListener("click", () => {
       description: byId("description").value,
       privacy: byId("privacy").value,
       kids: byId("kids").value === "yes",
+      tiktokApi: usingTikTokApi(),
+      requireShorts: byId("youtube-format").value === "shorts",
+      shorts: shortsMetadata(),
     },
   });
 });

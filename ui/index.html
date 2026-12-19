@@ -96,6 +96,15 @@
               </header>
               <form class="platform-body fields" id="metadata" hidden>
                 <label
+                  >Format YouTube
+                  <select id="youtube-format" aria-describedby="shorts-hint">
+                    <option value="shorts">Shorts</option>
+                    <option value="automatic">Klasifikasi otomatis</option>
+                  </select>
+                </label>
+                <p id="shorts-hint" class="field-hint" role="status"></p>
+
+                <label
                   >Judul<input
                     id="title"
                     maxlength="100"
@@ -133,12 +142,20 @@
                 <span class="platform-logo tiktok" aria-hidden="true">♪</span>
                 <div>
                   <h3>TikTok</h3>
-                  <p>Kirim sebagai draf</p>
                 </div>
                 <span class="status" id="tt-status">Belum terhubung</span>
               </header>
-              <div class="platform-body" id="tt-idle">
-                Posting draf dari notifikasi TikTok.
+              <div class="platform-body fields" id="tt-idle">
+                <label
+                  >Cara unggah
+                  <select id="tiktok-mode" aria-describedby="tiktok-hint">
+                    <option value="studio">TikTok Studio · browser</option>
+                    <option value="api">API · kirim draf</option>
+                  </select>
+                </label>
+                <p id="tiktok-hint" class="field-hint">
+                  Pilih file dan posting di TikTok Studio.
+                </p>
               </div>
               <div class="platform-body result" id="tt-result" hidden></div>
             </article>
@@ -147,7 +164,7 @@
         <footer class="actions">
           <p id="action-tip"></p>
           <button class="button primary" id="send" disabled>
-            Kirim ke 2 platform <span aria-hidden="true">→</span>
+            Unggah &amp; buka TikTok <span aria-hidden="true">↗</span>
           </button>
         </footer>
       </section>
@@ -203,7 +220,7 @@
           <header>
             <span class="platform-logo tiktok" aria-hidden="true">♪</span>
             <div>
-              <h2>Hubungkan TikTok</h2>
+              <h2>Hubungkan API TikTok</h2>
               <p id="tiktok-auth">Belum terhubung</p>
             </div>
           </header>
