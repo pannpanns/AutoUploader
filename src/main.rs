@@ -5,7 +5,7 @@ mod updater;
 mod upload;
 
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::{Arc, Mutex}};
+use std::{path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use tauri::{Manager, State as Managed};
 use upload::{Job, State};
 
@@ -16,6 +16,7 @@ struct Settings {
     tiktok_key: String,
     tiktok_broker: String,
     tiktok_api: bool,
+    destinations: Option<[bool; 2]>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -39,6 +40,9 @@ struct Session {
     storage: PathBuf,
     file_revision: u64,
     tokens: [String; 2],
+    google_saved: bool,
+    google_expires: Option<Instant>,
+    google_refresh_at: Option<Instant>,
     connecting: [bool; 2],
     auth_notes: [String; 2],
     checking: bool,
@@ -56,7 +60,8 @@ impl Session {
                 *state = State::Unknown("Periksa akun tujuan sebelum mengirim ulang.".into());
             }
         }
-        Self { saved, storage, file_revision: 0, tokens: Default::default(), connecting: [false; 2], auth_notes: Default::default(),
+        Self { saved, storage, file_revision: 0, tokens: Default::default(), google_saved: false,
+            google_expires: None, google_refresh_at: None, connecting: [false; 2], auth_notes: Default::default(),
             checking: false, updating: false, update_ready: None, update_note: String::new() }
     }
 
@@ -73,6 +78,21 @@ impl Session {
 
     fn busy(&self) -> bool {
         self.checking || self.saved.states.iter().any(|state| matches!(state, State::Sending(_) | State::Processing))
+    }
+
+    fn connected(&self, index: usize) -> bool {
+        !self.tokens[index].is_empty() &&
+            (index != 0 || self.google_expires.is_some_and(|expiry| Instant::now() < expiry))
+    }
+
+    fn set_google_grant(&mut self, grant: oauth::Grant) {
+        let now = Instant::now();
+        let lifetime = grant.expires_in.unwrap_or(3600).clamp(1, 86_400);
+        self.tokens[0] = grant.access_token;
+        self.google_saved = true;
+        self.google_expires = Some(now + Duration::from_secs(lifetime));
+        self.google_refresh_at = Some(now + Duration::from_secs(lifetime.saturating_sub(60).max(1)));
+        self.auth_notes[0] = "Akses Google tersimpan.".into();
     }
 
     fn select(&mut self, path: PathBuf) -> Result<(), String> {
@@ -95,6 +115,8 @@ type Shared = Arc<Mutex<Session>>;
 
 #[tauri::command]
 fn snapshot(app: Managed<'_, Shared>) -> serde_json::Value {
+    let refresh_due = app.lock().unwrap().google_refresh_at.is_some_and(|at| Instant::now() >= at);
+    if refresh_due { restore_google(Arc::clone(app.inner())); }
     let s = app.lock().unwrap();
     let file = s.saved.work.as_ref().map(|work| serde_json::json!({
         "name": work.path.file_name().unwrap_or_default().to_string_lossy(),
@@ -103,9 +125,10 @@ fn snapshot(app: Managed<'_, Shared>) -> serde_json::Value {
     }));
     serde_json::json!({
         "file": file, "fileRevision":s.file_revision, "states": s.saved.states, "checking":s.checking, "busy": s.busy(),
-        "connected": s.tokens.iter().map(|token| !token.is_empty()).collect::<Vec<_>>(),
+        "connected": [s.connected(0), s.connected(1)], "googleSaved":s.google_saved,
         "connecting": s.connecting, "authNotes":s.auth_notes,
-        "googleConfigured":s.saved.settings.google.as_ref().is_some_and(|path| path.is_file()),
+        "googleConfigured":s.google_saved || s.saved.settings.google.as_ref().is_some_and(|path| path.is_file()),
+        "destinations":s.saved.settings.destinations.unwrap_or([true, true]),
         "tiktokKey":s.saved.settings.tiktok_key, "tiktokBroker":s.saved.settings.tiktok_broker, "tiktokApi":s.saved.settings.tiktok_api,
         "updating":s.updating,
         "updateNote":s.update_note, "updateReady":s.update_ready.is_some(), "version":env!("CARGO_PKG_VERSION"),
@@ -173,6 +196,7 @@ struct Details {
     tiktok_api: bool,
     shorts: Option<ShortsFile>,
     require_shorts: bool,
+    destinations: [bool; 2],
 }
 
 const TIKTOK_STUDIO_UPLOAD: &str = "https://www.tiktok.com/tiktokstudio/upload";
@@ -218,7 +242,7 @@ fn send_video(app: Managed<'_, Shared>, details: Option<Details>, retry: Option<
     if !work.path.is_file() { return Err("File video tidak ditemukan.".into()); }
     let targets = match retry {
         Some(index) if index < 2 && matches!(s.saved.states[index], State::Failed(_)) => {
-            if s.tokens[index].is_empty() { return Err("Hubungkan akun tujuan dahulu.".into()); }
+            if !s.connected(index) { return Err("Hubungkan akun tujuan dahulu.".into()); }
             vec![index]
         }
         Some(_) => return Err("Platform belum mengonfirmasi kegagalan.".into()),
@@ -227,31 +251,45 @@ fn send_video(app: Managed<'_, Shared>, details: Option<Details>, retry: Option<
                 return Err("Pengiriman ini sudah dimulai.".into());
             }
             let details = details.ok_or("Isi pengaturan YouTube dahulu.")?;
-            let title = details.title.trim();
-            if title.is_empty() || title.chars().count() > 100 || details.description.len() > 5000
-                || !matches!(details.privacy.as_str(), "public" | "unlisted" | "private") {
-                return Err("Periksa judul, deskripsi, dan visibilitas YouTube.".into());
+            let [youtube, tiktok] = details.destinations;
+            if !youtube && !tiktok { return Err("Pilih setidaknya satu platform.".into()); }
+            if youtube {
+                if !s.connected(0) { return Err("Hubungkan YouTube dahulu.".into()); }
+                let title = details.title.trim();
+                if title.is_empty() || title.chars().count() > 100 || details.description.len() > 5000
+                    || !matches!(details.privacy.as_str(), "public" | "unlisted" | "private") {
+                    return Err("Periksa judul, deskripsi, dan visibilitas YouTube.".into());
+                }
+                if details.require_shorts && !details.shorts.as_ref().is_some_and(ShortsFile::eligible) {
+                    return Err("Shorts perlu video vertikal atau persegi dengan durasi maksimal 3 menit.".into());
+                }
+                work.title = title.into();
+                work.description = details.description;
+                work.privacy = details.privacy;
+                work.kids = details.kids.ok_or("Pilih audiens YouTube dahulu.")?;
             }
-            if details.require_shorts && !details.shorts.as_ref().is_some_and(ShortsFile::eligible) {
-                return Err("Shorts perlu video vertikal atau persegi dengan durasi maksimal 3 menit.".into());
-            }
-            if s.tokens[0].is_empty() || (details.tiktok_api && s.tokens[1].is_empty()) {
-                return Err("Hubungkan akun tujuan dahulu.".into());
+            if tiktok && details.tiktok_api && !s.connected(1) {
+                return Err("Hubungkan API TikTok dahulu.".into());
             }
 
-            work.title = title.into();
-            work.description = details.description;
-            work.privacy = details.privacy;
-            work.kids = details.kids.ok_or("Pilih audiens YouTube dahulu.")?;
-            let targets = if details.tiktok_api {
-                vec![0, 1]
+            let mut targets = Vec::with_capacity(2);
+            if youtube { targets.push(0); } else { s.saved.states[0] = State::Skipped; }
+            if tiktok {
+                if details.tiktok_api {
+                    targets.push(1);
+                } else {
+                    if let Err(error) = reopen_studio() {
+                        s.saved.states = [State::Ready, State::Ready];
+                        return Err(error);
+                    }
+                    let copied = copy_video_path(&work.path).is_ok();
+                    s.saved.states[1] = State::Studio(copied);
+                }
+                s.saved.settings.tiktok_api = details.tiktok_api;
             } else {
-                reopen_studio()?;
-                let copied = copy_video_path(&work.path).is_ok();
-                s.saved.states[1] = State::Studio(copied);
-                vec![0]
-            };
-            s.saved.settings.tiktok_api = details.tiktok_api;
+                s.saved.states[1] = State::Skipped;
+            }
+            s.saved.settings.destinations = Some(details.destinations);
             s.saved.work = Some(work.clone());
             targets
         }
@@ -302,6 +340,42 @@ fn check_tiktok(app: Managed<'_, Shared>) -> Result<(), String> {
     Ok(())
 }
 
+fn restore_google(shared: Shared) {
+    {
+        let mut s = shared.lock().unwrap();
+        if s.connecting[0] { return; }
+        s.connecting[0] = true;
+        s.google_refresh_at = None;
+    }
+    std::thread::spawn(move || {
+        let stored = oauth::stored_google();
+        let (saved, response) = match stored {
+            Ok(Some(mut credential)) => (true, Some(oauth::refresh_google(&mut credential))),
+            Ok(None) => (false, None),
+            Err(message) => (false, Some(Err(oauth::RefreshError {message, retry: false}))),
+        };
+        let mut s = shared.lock().unwrap();
+        s.connecting[0] = false;
+        s.google_saved = saved;
+        match response {
+            Some(Ok(grant)) => s.set_google_grant(grant),
+            Some(Err(error)) => {
+                if error.retry {
+                    s.google_refresh_at = Some(Instant::now() + Duration::from_secs(45));
+                } else {
+                    s.tokens[0].clear();
+                    s.google_expires = None;
+                }
+                s.auth_notes[0] = error.message;
+            }
+            None => {
+                s.tokens[0].clear();
+                s.google_expires = None;
+            }
+        }
+    });
+}
+
 fn connect(shared: Shared, index: usize, provider: oauth::Provider) -> Result<(), String> {
     {
         let mut s = shared.lock().unwrap();
@@ -313,16 +387,25 @@ fn connect(shared: Shared, index: usize, provider: oauth::Provider) -> Result<()
         let result = oauth::connect(provider);
         let mut s = shared.lock().unwrap();
         s.connecting[index] = false;
-        s.auth_notes[index] = match result {
-            Ok(token) => { s.tokens[index] = token; "Akun terhubung.".into() }
-            Err(error) => error,
-        };
+        match result {
+            Ok(grant) if index == 0 => s.set_google_grant(grant),
+            Ok(grant) => {
+                s.tokens[index] = grant.access_token;
+                s.auth_notes[index] = "Akun terhubung.".into();
+            }
+            Err(error) => s.auth_notes[index] = error,
+        }
     });
     Ok(())
 }
 
 #[tauri::command]
 async fn connect_google(app: Managed<'_, Shared>, replace: bool) -> Result<(), String> {
+    if !replace {
+        if let Ok(Some(credential)) = oauth::stored_google() {
+            return connect(Arc::clone(app.inner()), 0, credential.provider());
+        }
+    }
     let config = app.lock().unwrap().saved.settings.google.clone().filter(|path| path.is_file());
     let path = match config {
         Some(path) if !replace => path,
@@ -408,6 +491,7 @@ fn main() {
             let path = app.path().app_local_data_dir()?.join("workspace.json");
             let shared = Arc::new(Mutex::new(Session::new(path)));
             app.manage(Arc::clone(&shared));
+            restore_google(Arc::clone(&shared));
             start_update(shared);
             Ok(())
         })

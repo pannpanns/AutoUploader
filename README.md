@@ -18,6 +18,12 @@ Jika sebelumnya menjalankan versi portable dari ZIP, pindah ke shortcut Start Me
 
 Jika browser menampilkan akses diblokir, periksa apakah akun Google yang dipilih tercantum sebagai test user dan OAuth client bertipe Desktop app. [Dokumentasi OAuth Desktop](https://developers.google.com/identity/protocols/oauth2/native-app)
 
+## Pilih tujuan unggah
+
+Centang YouTube, TikTok, atau keduanya pada kartu **Platform tujuan**. Untuk TikTok saja, akun dan pengaturan YouTube tidak diperlukan. Aplikasi menyimpan pilihan yang terakhir dipakai.
+
+Akses Google disimpan melalui refresh token dan konfigurasi OAuth di Windows Credential Manager untuk akun Windows yang sedang dipakai. Instalasi dari versi lama mungkin perlu menyetujui akses sekali lagi di browser. Jika proyek Google OAuth berstatus **Testing**, akses tersimpan bisa kedaluwarsa setelah tujuh hari. [Dokumentasi OAuth Google](https://developers.google.com/identity/protocols/oauth2)
+
 ## Unggah ke Shorts
 
 Pilih **Shorts** di format YouTube. Aplikasi mengecek rasio dan durasi setelah preview siap. Shorts perlu video vertikal atau persegi berdurasi maksimal tiga menit. YouTube menentukan kategori akhir. Gunakan **Klasifikasi otomatis** untuk video lain atau saat metadata video tidak dapat dibaca. [Panduan YouTube Shorts](https://support.google.com/youtube/answer/12779649)
@@ -36,7 +42,7 @@ Alur API ini opsional. Pilih **API · kirim draf** jika ingin mengirim draf lang
 4. Di Lintas Klip, buka **Akun & panduan → TikTok**. Isi **Client key**, **URL broker HTTPS**, dan **Kode pairing**. Klik **Hubungkan akun TikTok**, lalu izinkan akses di browser.
 5. Setelah pengiriman, buka notifikasi TikTok untuk menyelesaikan posting. Gunakan **Periksa status** di Lintas Klip untuk melihat hasilnya.
 
-Broker memerlukan akun hosting dan kredensial dari app TikTok milikmu. Client secret tetap berada di Worker. Access token disimpan selama aplikasi berjalan. Hubungkan ulang lewat browser setelah token kedaluwarsa atau ketika memulai sesi baru. [Dokumentasi Login Kit Desktop](https://developers.tiktok.com/docs/en/login-kit-desktop)
+Broker memerlukan akun hosting dan kredensial dari app TikTok milikmu. Client secret tetap berada di Worker. Token API TikTok disimpan selama aplikasi berjalan. Untuk memakai API TikTok pada sesi baru, hubungkan lewat browser. [Dokumentasi Login Kit Desktop](https://developers.tiktok.com/docs/en/login-kit-desktop)
 
 ## Pembaruan
 

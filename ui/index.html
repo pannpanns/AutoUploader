@@ -86,13 +86,22 @@
           </section>
           <section class="destinations">
             <h2>Platform tujuan</h2>
-            <article class="platform">
+            <article class="platform" id="yt-card">
               <header>
                 <span class="platform-logo youtube" aria-hidden="true"></span>
                 <div>
                   <h3>YouTube</h3>
                 </div>
                 <span class="status" id="yt-status">Belum terhubung</span>
+                <label class="target-choice" title="Unggah ke YouTube">
+                  <input
+                    type="checkbox"
+                    id="yt-selected"
+                    aria-label="Unggah ke YouTube"
+                    checked
+                  />
+                  <span aria-hidden="true"></span>
+                </label>
               </header>
               <form class="platform-body fields" id="metadata" hidden>
                 <label
@@ -137,13 +146,22 @@
               </form>
               <div class="platform-body result" id="yt-result" hidden></div>
             </article>
-            <article class="platform">
+            <article class="platform" id="tt-card">
               <header>
                 <span class="platform-logo tiktok" aria-hidden="true">♪</span>
                 <div>
                   <h3>TikTok</h3>
                 </div>
-                <span class="status" id="tt-status">Belum terhubung</span>
+                <span class="status" id="tt-status">Browser</span>
+                <label class="target-choice" title="Unggah ke TikTok">
+                  <input
+                    type="checkbox"
+                    id="tt-selected"
+                    aria-label="Unggah ke TikTok"
+                    checked
+                  />
+                  <span aria-hidden="true"></span>
+                </label>
               </header>
               <div class="platform-body fields" id="tt-idle">
                 <label
@@ -172,9 +190,7 @@
       <section id="accounts-page" hidden>
         <header class="masthead">
           <h1>Akun &amp; panduan</h1>
-          <p>
-            Hubungkan akun melalui browser. Akses berlaku selama sesi berjalan.
-          </p>
+          <p>Hubungkan akun melalui browser.</p>
         </header>
         <div class="tabs" role="group" aria-label="Platform akun">
           <button data-account="0" aria-pressed="true">YouTube</button>

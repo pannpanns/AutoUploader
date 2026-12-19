@@ -15,6 +15,7 @@ pub struct Job {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum State {
     Ready,
+    Skipped,
     Sending(u8),
     Processing,
     Failed(String),

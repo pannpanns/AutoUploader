@@ -1,6 +1,6 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::{blocking::Client, Url};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{io::{BufRead, BufReader, Write}, net::TcpListener, path::Path, time::{Duration, Instant}};
 
@@ -37,7 +37,81 @@ fn random() -> Result<String, String> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-pub fn connect(provider: Provider) -> Result<String, String> {
+#[derive(Deserialize)]
+pub struct Grant {
+    pub access_token: String,
+    pub expires_in: Option<u64>,
+    refresh_token: Option<String>,
+    scope: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct GoogleCredential {
+    id: String,
+    secret: String,
+    refresh_token: String,
+}
+
+impl GoogleCredential {
+    pub fn provider(&self) -> Provider {
+        Provider::YouTube { id: self.id.clone(), secret: self.secret.clone() }
+    }
+
+    fn store(&self) -> Result<(), String> {
+        let bytes = serde_json::to_vec(self).map_err(|_| "Kredensial Google tidak dapat disiapkan.")?;
+        credential_entry()?.set_secret(&bytes).map_err(|_| "Windows tidak dapat menyimpan akses Google.")
+        .map_err(str::to_owned)
+    }
+}
+
+fn credential_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new("com.pannpanns.kirimvideo", "google.youtube.upload")
+        .map_err(|_| "Windows Credential Manager tidak dapat diakses.".into())
+}
+
+pub fn stored_google() -> Result<Option<GoogleCredential>, String> {
+    match credential_entry()?.get_secret() {
+        Ok(bytes) => serde_json::from_slice(&bytes).map(Some)
+            .map_err(|_| "Akses Google tersimpan tidak dapat dibaca. Hubungkan ulang.".into()),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err("Windows Credential Manager tidak dapat membaca akses Google.".into()),
+    }
+}
+
+const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+
+fn client() -> Result<Client, String> {
+    Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(25))
+        .build().map_err(|_| "Klien OAuth tidak dapat disiapkan.".into())
+}
+
+pub struct RefreshError {
+    pub message: String,
+    pub retry: bool,
+}
+
+pub fn refresh_google(credential: &mut GoogleCredential) -> Result<Grant, RefreshError> {
+    let temporary = || RefreshError { message: "Akses Google belum dapat diperbarui. Akan dicoba lagi.".into(), retry: true };
+    let response = client().map_err(|_| temporary())?.post(GOOGLE_TOKEN_URL)
+        .form(&[("client_id", credential.id.as_str()), ("client_secret", credential.secret.as_str()),
+            ("refresh_token", credential.refresh_token.as_str()), ("grant_type", "refresh_token")])
+        .send().map_err(|_| temporary())?;
+    if !response.status().is_success() {
+        if response.status().is_server_error() || response.status().as_u16() == 429 {
+            return Err(temporary());
+        }
+        return Err(RefreshError { message: "Sesi Google tidak berlaku lagi. Hubungkan ulang YouTube.".into(), retry: false });
+    }
+    let grant: Grant = response.json().map_err(|_| temporary())?;
+    if grant.access_token.is_empty() { return Err(temporary()); }
+    if let Some(replacement) = grant.refresh_token.as_ref().filter(|token| !token.is_empty()) {
+        credential.refresh_token.clone_from(replacement);
+        credential.store().map_err(|message| RefreshError { message, retry: false })?;
+    }
+    Ok(grant)
+}
+
+pub fn connect(provider: Provider) -> Result<Grant, String> {
     let server = TcpListener::bind(("127.0.0.1", 0)).map_err(|_| "Callback browser tidak dapat dibuka.")?;
     server.set_nonblocking(true).map_err(|_| "Callback browser gagal disiapkan.")?;
     let port = server.local_addr().map_err(|_| "Port callback tidak tersedia.")?.port();
@@ -54,27 +128,32 @@ pub fn connect(provider: Provider) -> Result<String, String> {
         (key_name, id.as_str()), ("scope", scope), ("redirect_uri", &redirect), ("response_type", "code"),
         ("state", &state), ("code_challenge", &challenge), ("code_challenge_method", "S256"),
     ]);
-    if matches!(&provider, Provider::YouTube { .. }) { url.query_pairs_mut().append_pair("prompt", "select_account"); }
+    if matches!(&provider, Provider::YouTube { .. }) {
+        url.query_pairs_mut().append_pair("access_type", "offline").append_pair("prompt", "consent select_account");
+    }
     open::that(url.as_str()).map_err(|_| "Browser tidak dapat dibuka.")?;
     let code = callback(server, &redirect, &state)?;
-    let client = Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(25))
-        .build().map_err(|_| "Klien OAuth tidak dapat disiapkan.")?;
-    let response = match provider {
-        Provider::YouTube { id, secret } => client.post("https://oauth2.googleapis.com/token")
+    let client = client()?;
+    let response = match &provider {
+        Provider::YouTube { id, secret } => client.post(GOOGLE_TOKEN_URL)
             .form(&[("client_id", id.as_str()), ("client_secret", secret.as_str()), ("code", &code),
                 ("code_verifier", &verifier), ("redirect_uri", &redirect), ("grant_type", "authorization_code")]),
-        Provider::TikTok { broker, pairing, .. } => client.post(broker).bearer_auth(pairing)
+        Provider::TikTok { broker, pairing, .. } => client.post(broker.clone()).bearer_auth(pairing)
             .json(&serde_json::json!({"code":code,"code_verifier":verifier,"redirect_uri":redirect})),
     }.send().map_err(|_| "Pertukaran kode OAuth tidak dapat dihubungi.")?;
     if !response.status().is_success() { return Err(format!("Pertukaran kode OAuth ditolak (HTTP {}). Periksa konfigurasi dan izin.", response.status().as_u16())); }
-    #[derive(Deserialize)]
-    struct Token { access_token: String, scope: Option<String> }
-    let token: Token = response.json().map_err(|_| "Platform tidak mengembalikan access token.")?;
-    if let Some(granted) = token.scope {
+    let token: Grant = response.json().map_err(|_| "Platform tidak mengembalikan access token.")?;
+    if token.access_token.is_empty() { return Err("Access token kosong.".into()); }
+    if let Some(granted) = &token.scope {
         let expected = scope.rsplit(',').next().unwrap_or(scope);
         if !granted.split([',', ' ']).any(|s| s == expected) { return Err("Izin unggah tidak diberikan.".into()); }
     }
-    Ok(token.access_token)
+    if let Provider::YouTube { id, secret } = provider {
+        let refresh_token = token.refresh_token.as_ref().filter(|value| !value.is_empty())
+            .ok_or("Google belum memberikan akses tersimpan. Hubungkan ulang dan setujui akses.")?.clone();
+        GoogleCredential { id, secret, refresh_token }.store()?;
+    }
+    Ok(token)
 }
 
 fn callback(server: TcpListener, redirect: &str, expected_state: &str) -> Result<String, String> {
@@ -105,4 +184,26 @@ fn callback(server: TcpListener, redirect: &str, expected_state: &str) -> Result
         return fields.get("code").filter(|code| !code.is_empty()).cloned().ok_or_else(|| "Login dibatalkan atau izin ditolak.".into());
     }
     Err("Waktu login habis. Coba hubungkan akun lagi.".into())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn windows_credential_store_keeps_oauth_record() {
+        let entry = keyring::Entry::new(
+            "com.pannpanns.kirimvideo.test",
+            &format!("fixture-{}", std::process::id()),
+        ).unwrap();
+        let fixture = super::GoogleCredential {
+            id: "desktop-test".into(),
+            secret: "fixture-not-a-secret".into(),
+            refresh_token: "fixture-not-a-token".into(),
+        };
+        entry.set_secret(&serde_json::to_vec(&fixture).unwrap()).unwrap();
+        let stored = entry.get_secret();
+        entry.delete_credential().unwrap();
+        let restored: super::GoogleCredential = serde_json::from_slice(&stored.unwrap()).unwrap();
+        assert_eq!(restored.refresh_token, fixture.refresh_token);
+        assert_eq!(restored.id, fixture.id);
+    }
 }
