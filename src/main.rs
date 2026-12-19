@@ -156,7 +156,7 @@ impl App {
             ui.separator();
             ui.add_space(4.0);
             match self.draft.states[i].clone() {
-                State::Ready if i == 0 => {
+                State::Ready if i == 0 && self.draft.path.is_some() => {
                     ui.label(RichText::new("Judul").strong());
                     ui.add(egui::TextEdit::singleline(&mut self.draft.title).char_limit(100).desired_width(f32::INFINITY));
                     ui.label(RichText::new("Deskripsi").strong());
@@ -176,7 +176,8 @@ impl App {
                         });
                     });
                 }
-                State::Ready => { design::muted(ui, "Selesaikan posting dari kotak masuk TikTok setelah draf diterima."); }
+                State::Ready if i == 0 => { design::muted(ui, "Judul, audiens, dan visibilitas tersedia setelah kamu memilih video."); }
+                State::Ready => { design::muted(ui, "Buka notifikasi TikTok setelah draf diterima untuk menyelesaikan posting."); }
                 State::Sending(percent) => {
                     ui.label(format!("Mengunggah · {percent}%"));
                     ui.add(egui::ProgressBar::new(percent as f32 / 100.0).fill(design::BLUE));
@@ -221,7 +222,7 @@ impl App {
                 .corner_radius(8).inner_margin(16).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.vertical_centered(|ui| {
-                        ui.add_space(18.0);
+                        ui.add_space(if selected { 18.0 } else { 30.0 });
                         design::file_mark(ui);
                         ui.add_space(4.0);
                         if let Some(path) = &self.draft.path {
@@ -237,9 +238,10 @@ impl App {
                             design::muted(ui, "MP4, MOV, atau WebM");
                         }
                         if ready {
-                            choose = ui.button(if selected { "Ganti video" } else { "Pilih video" }).clicked();
+                            choose = if selected { ui.button("Ganti video").clicked() }
+                                else { ui.add(design::primary("Pilih video")).clicked() };
                         }
-                        ui.add_space(14.0);
+                        ui.add_space(if selected { 18.0 } else { 30.0 });
                     });
                 });
             if choose {
@@ -250,11 +252,12 @@ impl App {
         });
     }
 
-    fn accounts(&mut self, ctx: &egui::Context) {
-        let mut open = self.settings;
-        egui::Window::new("Akun & panduan").open(&mut open).collapsible(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).default_width(510.0).show(ctx, |ui| {
-                egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 130.0).max(240.0)).show(ui, |ui| {
+    fn accounts(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        design::title(ui, "Akun & panduan");
+        design::muted(ui, "Hubungkan platform dengan login lewat browser.");
+        ui.add_space(14.0);
+        design::card().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.selectable_value(&mut self.account_tab, 0, "YouTube");
                         ui.selectable_value(&mut self.account_tab, 1, "TikTok");
@@ -314,9 +317,98 @@ impl App {
                         ui.separator();
                         design::muted(ui, self.auth_message[i].clone());
                     }
+        });
+    }
+
+    fn sidebar(&mut self, ctx: &egui::Context, connected: usize) {
+        let mut open_updates = false;
+        egui::SidePanel::left("navigation").resizable(false).exact_width(210.0)
+            .frame(egui::Frame::new().fill(design::NAV).inner_margin(16))
+            .show(ctx, |ui| {
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    design::icon(ui, 2);
+                    ui.label(RichText::new("Kirim Video").size(19.0).color(Color32::WHITE));
+                });
+                ui.add_space(28.0);
+                if design::nav_item(ui, "Unggah video", 0, !self.settings) { self.settings = false; }
+                if design::nav_item(ui, "Akun & panduan", 1, self.settings) { self.settings = true; }
+                #[cfg(windows)]
+                if design::nav_item(ui, "Pembaruan", 2, self.update_panel) { open_updates = true; }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(format!("{connected} dari 2 akun terhubung")).size(13.0).color(design::NAV_MUTED));
+                    ui.add_space(4.0);
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+                    ui.painter().rect_filled(rect, 0, Color32::from_rgb(65, 78, 100));
                 });
             });
-        self.settings = open;
+        if open_updates { self.update_panel = true; }
+    }
+
+    fn workspace(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, ready: bool, busy: bool, connected: usize) {
+        design::title(ui, if ready { "Unggah video" } else { "Hasil pengiriman" });
+        design::muted(ui, if ready { "Kirim satu video ke YouTube dan TikTok." }
+            else { "Periksa hasil dan tindakan lanjutan untuk setiap platform." });
+        ui.add_space(24.0);
+        let hovering = ready && ctx.input(|input| !input.raw.hovered_files.is_empty());
+        let full = ui.available_width();
+        if full < 690.0 {
+            self.file_panel(ui, ready, hovering);
+            ui.add_space(10.0);
+            self.platform(ui, ctx, 0);
+            self.platform(ui, ctx, 1);
+        } else {
+            let left = (full * 0.37).clamp(255.0, 350.0);
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(egui::vec2(left, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(left);
+                    self.file_panel(ui, ready, hovering);
+                });
+                ui.add_space(10.0);
+                let right = ui.available_width();
+                ui.allocate_ui_with_layout(egui::vec2(right, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(right);
+                    self.platform(ui, ctx, 0);
+                    ui.add_space(3.0);
+                    self.platform(ui, ctx, 1);
+                });
+            });
+        }
+        ui.add_space(18.0);
+        ui.separator();
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ready {
+                if self.draft.path.is_none() {
+                    design::muted(ui, "Pilih video untuk menyiapkan pengiriman.");
+                } else if connected < 2 {
+                    design::muted(ui, "Hubungkan akun tujuan untuk melanjutkan.");
+                } else {
+                    design::muted(ui, "TikTok akan menerima video ini sebagai draf.");
+                }
+            } else if busy {
+                design::muted(ui, "Pengiriman sedang berjalan.");
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ready {
+                    let has_file = self.draft.path.as_ref().is_some_and(|path| path.is_file());
+                    let valid = has_file && !self.draft.title.trim().is_empty() && self.draft.kids.is_some();
+                    if connected < 2 && has_file {
+                        if ui.add(design::primary("Hubungkan akun")).clicked() {
+                            self.account_tab = if self.tokens[0].is_empty() { 0 } else { 1 };
+                            self.settings = true;
+                        }
+                    } else if ui.add_enabled(valid && connected == 2, design::primary("Kirim ke 2 platform"))
+                        .on_disabled_hover_text("Pilih file, isi judul, dan tentukan audiens YouTube.").clicked() {
+                        self.send(0, ctx);
+                        self.send(1, ctx);
+                    }
+                } else if ui.add_enabled(!busy && !self.checking, egui::Button::new("Unggah video lain")).clicked() {
+                    self.draft = Draft::default();
+                }
+            });
+        });
     }
 
 }
@@ -372,86 +464,28 @@ impl eframe::App for App {
         }
         let ready = self.draft.states.iter().all(|state| matches!(state, State::Ready));
         let busy = self.draft.states.iter().any(|state| matches!(state, State::Sending(_) | State::Processing));
-        if ready {
+        if ready && !self.settings {
             let dropped = ctx.input(|input| input.raw.dropped_files.first().and_then(|file| file.path.clone()));
             if let Some(path) = dropped { self.select(path); }
         }
 
         let connected = self.tokens.iter().filter(|token| !token.is_empty()).count();
-        egui::TopBottomPanel::top("toolbar").frame(design::toolbar()).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                design::icon(ui, 2);
-                ui.label(RichText::new("Kirim Video").size(19.0).strong());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Akun & panduan").clicked() { self.settings = true; }
-                    #[cfg(windows)]
-                    if ui.button("Pembaruan").clicked() { self.update_panel = true; }
-                });
-            });
-        });
-        egui::TopBottomPanel::bottom("actions").frame(design::toolbar()).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if ready {
-                    design::muted(ui, format!("{connected} dari 2 akun terhubung"));
-                } else {
-                    design::muted(ui, if busy { "Pengiriman sedang berjalan" } else { "Lihat hasil di tiap platform" });
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ready {
-                        let valid = self.draft.path.as_ref().is_some_and(|p| p.is_file())
-                            && !self.draft.title.trim().is_empty() && self.draft.kids.is_some();
-                        if connected < 2 {
-                            if ui.add(design::primary("Hubungkan akun")).clicked() {
-                                self.account_tab = if self.tokens[0].is_empty() { 0 } else { 1 };
-                                self.settings = true;
-                            }
-                        } else if ui.add_enabled(valid, design::primary("Kirim ke 2 platform"))
-                            .on_disabled_hover_text("Pilih file, isi judul, dan tentukan audiens YouTube.").clicked() {
-                            self.send(0, ctx);
-                            self.send(1, ctx);
-                        }
-                    } else if ui.add_enabled(!busy && !self.checking, egui::Button::new("Unggah video lain")).clicked() {
-                        self.draft = Draft::default();
-                    }
-                });
-            });
-        });
-
-        let hovering = ready && ctx.input(|input| !input.raw.hovered_files.is_empty());
+        self.sidebar(ctx, connected);
         egui::CentralPanel::default().frame(egui::Frame::new().fill(design::PAPER).inner_margin(30))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.label(RichText::new(if ready { "Unggah video baru" } else { "Hasil pengiriman" }).size(34.0).strong());
-                    design::muted(ui, if ready { "Pilih file, lalu tinjau pengaturan unggahnya." }
-                        else { "Status YouTube dan TikTok diperbarui secara terpisah." });
-                    ui.add_space(16.0);
-                    let full = ui.available_width();
-                    if full < 730.0 {
-                        self.file_panel(ui, ready, hovering);
-                        ui.add_space(14.0);
-                        self.platform(ui, ctx, 0);
-                        self.platform(ui, ctx, 1);
-                    } else {
-                        let left = (full * 0.35).clamp(260.0, 405.0);
-                        ui.horizontal_top(|ui| {
-                            ui.allocate_ui_with_layout(egui::vec2(left, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                                ui.set_width(left);
-                                self.file_panel(ui, ready, hovering);
+                    let content_width = ui.available_width().min(if self.settings { 780.0 } else { 1032.0 });
+                    ui.vertical_centered(|ui| {
+                        ui.allocate_ui_with_layout(egui::vec2(content_width, 0.0),
+                            egui::Layout::top_down(egui::Align::Min), |ui| {
+                                ui.set_width(content_width);
+                                ui.add_space(18.0);
+                                if self.settings { self.accounts(ui, ctx); }
+                                else { self.workspace(ui, ctx, ready, busy, connected); }
                             });
-                            ui.add_space(10.0);
-                            let right = ui.available_width();
-                            ui.allocate_ui_with_layout(egui::vec2(right, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                                ui.set_width(right);
-                                self.platform(ui, ctx, 0);
-                                ui.add_space(4.0);
-                                self.platform(ui, ctx, 1);
-                            });
-                        });
-                    }
+                    });
                 });
             });
-
-        self.accounts(ctx);
 
         #[cfg(windows)]
         {
@@ -483,7 +517,7 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result {
     eframe::run_native("Kirim Video", eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1120.0, 708.0]).with_min_inner_size([800.0, 540.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 740.0]).with_min_inner_size([920.0, 580.0]),
         ..Default::default()
     }, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
