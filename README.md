@@ -30,6 +30,6 @@ Broker memerlukan akun hosting dan kredensial dari app TikTok milikmu. Client se
 
 ## Pembaruan
 
-Aplikasi memeriksa kanal rilis pannpanns/lintas-klip-releases saat dibuka. Ketika versi baru tersedia, pilih **Pembaruan → Pasang dan mulai ulang**. Installer versi pertama Lintas Klip dapat dipasang di atas Kirim Video untuk memasang nama dan shortcut baru.
+Aplikasi memeriksa [GitHub Releases](https://github.com/pannpanns/AutoUploader/releases) saat dibuka. Ketika versi baru tersedia, pilih **Pembaruan → Pasang dan mulai ulang**. Installer pertama Lintas Klip bisa dipasang di atas Kirim Video agar nama dan shortcut ikut diperbarui.
 
-Source, build, dan pengujian berada di repositori privat ini. Kanal publik hanya menyimpan metadata rilis, installer, dan executable yang dipakai pembaru. Jangan salin source ke kanal rilis. Untuk menerbitkan secara otomatis, simpan token GitHub dengan izin Contents: write yang hanya mencakup repo publik tersebut sebagai secret Actions PUBLIC_RELEASE_TOKEN di repo privat. Jalankan workflow **Windows build** secara manual dari main dengan **publish** aktif setelah menaikkan versi di Cargo.toml dan tauri.conf.json. Token tidak dipakai oleh aplikasi Windows.
+GitHub Actions menerbitkan **Lintas-Klip-Setup.exe** dan **auto-uploader.exe** setelah build dan uji pemasangan berhasil di main. Naikkan versi di Cargo.toml dan tauri.conf.json sebelum merilis versi baru. Workflow juga bisa dijalankan secara manual. Aplikasi mengunduh pembaruan dari repo ini dan memeriksa digest paket sebelum memasang.

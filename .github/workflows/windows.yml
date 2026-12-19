@@ -4,11 +4,6 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish this version to the public release channel
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -60,21 +55,41 @@ jobs:
           if-no-files-found: error
 
 
-      - name: Publish binaries
-        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
-          RELEASE_REPO: pannpanns/lintas-klip-releases
-        run: |
-          if (-not $env:GH_TOKEN) { throw 'Set PUBLIC_RELEASE_TOKEN for the public release repository.' }
-          $visibility = gh repo view $env:RELEASE_REPO --json visibility --jq '.visibility'
-          if ($LASTEXITCODE -ne 0 -or $visibility -ne 'PUBLIC') { throw 'Public release repository not verified.' }
-          $line = Get-Content Cargo.toml | Select-String '^version = "([0-9.]+)"$' | Select-Object -First 1
-          if (-not $line) { throw 'Version is missing from Cargo.toml' }
-          $tag = 'v' + $line.Matches[0].Groups[1].Value
-          gh release create $tag dist/Lintas-Klip-Setup.exe target/release/auto-uploader.exe --repo $env:RELEASE_REPO --title "Lintas Klip $tag" --notes 'Paket Windows x64.' --draft
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release edit $tag --repo $env:RELEASE_REPO --draft=false --latest
-          exit $LASTEXITCODE
 
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lintas-Klip-Windows-Installer
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: AutoUploader-Windows-x64
+          path: release
+      - name: Publish verified Windows packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          visibility=$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)
+          if [ "$visibility" != "PUBLIC" ]; then
+            echo "Repository is private. Public release postponed."
+            exit 0
+          fi
+          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' Cargo.toml)
+          test -n "$version"
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" release/Lintas-Klip-Setup.exe release/auto-uploader.exe \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Lintas Klip $tag" \
+            --notes "Windows x64. Jalankan Lintas-Klip-Setup.exe untuk instalasi awal." --draft
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest

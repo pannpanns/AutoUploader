@@ -14,7 +14,7 @@ fn version(s: &str) -> Option<(u32,u32,u32)> {
     parts.next().is_none().then_some(version)
 }
 
-pub const RELEASE_REPO: &str = "pannpanns/lintas-klip-releases";
+pub const RELEASE_REPO: &str = "pannpanns/AutoUploader";
 
 pub fn download() -> Result<Option<PathBuf>, String> {
     let repo = RELEASE_REPO;
