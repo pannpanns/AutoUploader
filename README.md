@@ -1,22 +1,22 @@
 # Kirim Video
 
-Aplikasi Windows berbasis Rust untuk mengunggah satu file ke YouTube dan mengirim draf ke TikTok. Progres tiap tujuan berjalan sendiri. Tombol **Coba lagi** hanya tersedia untuk tujuan yang gagal. Jika hasil belum pasti, periksa akun tujuan sebelum mengirim ulang.
+Unduh artefak **AutoUploader-Windows-x64** dari build sukses di tab **Actions**, ekstrak ZIP, lalu jalankan auto-uploader.exe dari folder yang bisa ditulis.
 
-## Instalasi
+## OAuth browser
 
-Buka tab **Actions**, pilih build **Windows build** yang berhasil, lalu unduh artefak **AutoUploader-Windows-x64**. Ekstrak ZIP dan jalankan auto-uploader.exe. Rust tidak diperlukan untuk menjalankan hasil build.
+- **YouTube** memerlukan Google Cloud OAuth Client ID bertipe **Desktop app** dan YouTube Data API. Gunakan consent screen dan test user sesuai konfigurasi proyek. Tekan **Hubungkan akun YouTube**, pilih JSON OAuth client yang diunduh dari Google Cloud, lalu beri izin di browser. Scope yang digunakan adalah youtube.upload.
+- **TikTok** memerlukan Login Kit Desktop dan Content Posting API. Daftarkan redirect URI http://127.0.0.1:*/callback/ dan minta akses scope video.upload serta user.info.basic. Deploy broker/tiktok-worker.mjs ke Cloudflare Workers dengan secret TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET, dan PAIRING_KEY (kode pairing acak minimal 24 karakter). Masukkan Client key, URL HTTPS Worker, dan kode pairing di aplikasi. Tekan **Hubungkan akun TikTok**.
+- Access token hanya disimpan di memori. Login lagi melalui browser saat sesi baru atau token kedaluwarsa. Client secret TikTok berada di broker. Kode pairing tidak disimpan ke disk.
+- Selesaikan posting draf di kotak masuk TikTok. Gunakan **Periksa status** untuk memeriksa hasilnya.
 
-## Akses akun
+[OAuth Desktop Google](https://developers.google.com/identity/protocols/oauth2/native-app) · [Login Kit Desktop TikTok](https://developers.tiktok.com/docs/en/login-kit-desktop)
 
-Versi awal memakai token OAuth yang kamu dapatkan melalui aplikasi developer resmi. Masukkan token sementara di **Akses akun**. Kolom token disamarkan, token disimpan di memori proses, dan aplikasi tidak memperbarui token secara otomatis.
+## Pembaruan
 
-- **YouTube** membutuhkan YouTube Data API dan token akun tujuan dengan scope youtube.upload. Judul, deskripsi, audiens, dan visibilitas diatur sebelum mengirim. Uji awal dengan visibilitas **Pribadi**. Buka YouTube Studio untuk memeriksa pemrosesan video.
-- **TikTok** membutuhkan Content Posting API dengan akses yang disetujui untuk video.upload dan akun yang sudah memberi izin. Setelah draf masuk, buka notifikasi TikTok untuk memposting. Tombol **Periksa status** memeriksa hasil dari aplikasi.
+Tetapkan repositori rilis publik dalam variabel Actions UPDATE_RELEASE_REPO sebelum build, atau isi pemilik/repositori di menu **Pembaruan**. Unggah auto-uploader.exe sebagai aset GitHub Release dengan tag numerik, misalnya v0.2.1. Kode sumber dapat tetap di repositori privat terpisah.
 
-[Dokumentasi unggah YouTube](https://developers.google.com/youtube/data/guides/uploading_a_video) · [Dokumentasi draf TikTok](https://developers.tiktok.com/docs/en/content-posting-api-get-started-upload-content)
+Pilih **Periksa pembaruan**. Bila ada versi baru, aplikasi mengunduhnya dan memeriksa ukuran serta digest SHA-256 dari metadata GitHub. Pilih **Pasang dan mulai ulang** untuk mengganti file executable dari dalam aplikasi. Helper menyimpan salinan executable sebelumnya. Build v0.1.0 perlu diganti sekali secara manual karena belum memiliki pembaru.
 
-## Pengembangan
+## Build
 
-Build Windows lokal dengan cargo build --release. GitHub Actions menjalankan cargo test dan mengemas executable x64. Build tidak memerlukan akses akun YouTube atau TikTok.
-
-Alur pengiriman menggunakan transfer bertahap untuk membatasi penggunaan memori. Pengiriman tersekat per tujuan. Jika aplikasi ditutup atau jaringan terputus di tengah unggah, periksa akun tujuan sebelum memulai pengiriman baru. Transfer lintas restart belum dilanjutkan otomatis.
+GitHub Actions menguji dan menghasilkan executable Windows x64. Kredensial OAuth tidak dibutuhkan saat build.

@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod upload;
+mod oauth;
+#[cfg(windows)]
+mod updater;
 
 use eframe::egui::{self, Color32, RichText};
 use serde::{Deserialize, Serialize};
@@ -31,6 +34,19 @@ struct App {
     tx: mpsc::Sender<(usize, State)>,
     rx: mpsc::Receiver<(usize, State)>,
     checking: bool,
+    auth_tx: mpsc::Sender<(usize, Result<String, String>)>,
+    auth_rx: mpsc::Receiver<(usize, Result<String, String>)>,
+    connecting: [bool; 2],
+    auth_message: [String; 2],
+    google_path: Option<PathBuf>,
+    tiktok_key: String,
+    tiktok_broker: String,
+    tiktok_pairing: String,
+    update_repo: String,
+    update_message: String,
+    update_panel: bool,
+    update_rx: Option<mpsc::Receiver<Result<Option<PathBuf>, String>>>,
+    staged_update: Option<PathBuf>,
 }
 
 impl App {
@@ -46,7 +62,40 @@ impl App {
             }
         }
         let (tx, rx) = mpsc::channel();
-        Self { draft, tokens: Default::default(), settings: false, tx, rx, checking: false }
+        let (auth_tx, auth_rx) = mpsc::channel();
+        let read = |key| cc.storage.and_then(|store| store.get_string(key)).unwrap_or_default();
+        let mut app = Self { draft, tokens: Default::default(), settings: false, tx, rx, checking: false,
+            auth_tx, auth_rx, connecting: [false; 2], auth_message: Default::default(),
+            google_path: cc.storage.and_then(|store| eframe::get_value(store, "google_path")),
+            tiktok_key: read("tiktok_key"), tiktok_broker: read("tiktok_broker"), tiktok_pairing: String::new(),
+            update_repo: if let Some(repo) = option_env!("KIRIM_UPDATE_REPO").filter(|repo| !repo.trim().is_empty()) { repo.into() } else { read("update_repo") },
+            update_panel: false, update_message: String::new(), update_rx: None, staged_update: None,
+        };
+        #[cfg(windows)]
+        if !app.update_repo.trim().is_empty() { app.check_update(&cc.egui_ctx); }
+        app
+    }
+
+    #[cfg(windows)]
+    fn check_update(&mut self, ctx: &egui::Context) {
+        let (tx, rx) = mpsc::channel();
+        let (repo, ctx) = (self.update_repo.clone(), ctx.clone());
+        self.update_rx = Some(rx);
+        self.update_message = "Memeriksa dan mengunduh pembaruan jika tersedia.".into();
+        std::thread::spawn(move || {
+            let _ = tx.send(updater::download(&repo));
+            ctx.request_repaint();
+        });
+    }
+
+    fn connect(&mut self, i: usize, provider: oauth::Provider, ctx: &egui::Context) {
+        self.connecting[i] = true;
+        self.auth_message[i] = "Selesaikan login di browser.".into();
+        let (tx, ctx) = (self.auth_tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send((i, oauth::connect(provider)));
+            ctx.request_repaint();
+        });
     }
 
     fn select(&mut self, path: PathBuf) {
@@ -152,12 +201,33 @@ fn visibility(value: &str) -> &'static str {
 
 impl eframe::App for App {
     fn auto_save_interval(&self) -> Duration { Duration::from_secs(1) }
-    fn save(&mut self, storage: &mut dyn eframe::Storage) { eframe::set_value(storage, eframe::APP_KEY, &self.draft); }
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, eframe::APP_KEY, &self.draft);
+        eframe::set_value(storage, "google_path", &self.google_path);
+        storage.set_string("tiktok_key", self.tiktok_key.clone());
+        storage.set_string("tiktok_broker", self.tiktok_broker.clone());
+        storage.set_string("update_repo", self.update_repo.clone());
+    }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         while let Ok((i, state)) = self.rx.try_recv() {
             self.draft.states[i] = state;
             if i == 1 { self.checking = false; }
+        }
+        while let Ok((i, result)) = self.auth_rx.try_recv() {
+            self.connecting[i] = false;
+            self.auth_message[i] = match result {
+                Ok(token) => { self.tokens[i] = token; "Akun terhubung.".into() }
+                Err(message) => message,
+            };
+        }
+        if let Some(result) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.update_rx = None;
+            self.update_message = match result {
+                Ok(Some(path)) => { self.update_panel = true; self.staged_update = Some(path); "Pembaruan siap dipasang.".into() }
+                Ok(None) => "Versi ini sudah terbaru.".into(),
+                Err(message) => message,
+            };
         }
         let ready = self.draft.states.iter().all(|state| matches!(state, State::Ready));
         let busy = self.draft.states.iter().any(|state| matches!(state, State::Sending(_) | State::Processing));
@@ -170,6 +240,8 @@ impl eframe::App for App {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     if ui.button("Akses akun").clicked() { self.settings = true; }
+                    #[cfg(windows)]
+                    if ui.button("Pembaruan").clicked() { self.update_panel = true; }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ready {
                             let valid = self.draft.path.is_some() && !self.draft.title.trim().is_empty() && self.draft.kids.is_some();
@@ -216,13 +288,70 @@ impl eframe::App for App {
                 });
             });
 
-        egui::Window::new("Akses akun").open(&mut self.settings).collapsible(false).show(ctx, |ui| {
-            ui.label("Tempel token OAuth dari akun tujuan. Token aktif selama aplikasi terbuka.");
-            ui.label("YouTube · youtube.upload");
-            ui.add(egui::TextEdit::singleline(&mut self.tokens[0]).password(true).desired_width(370.0));
-            ui.label("TikTok · video.upload");
-            ui.add(egui::TextEdit::singleline(&mut self.tokens[1]).password(true).desired_width(370.0));
+        let mut account_window = self.settings;
+        egui::Window::new("Akses akun").open(&mut account_window).collapsible(false).show(ctx, |ui| {
+            ui.heading("YouTube");
+            ui.label(if self.tokens[0].is_empty() { "Belum terhubung" } else { "Terhubung untuk sesi ini" });
+            if ui.add_enabled(!self.connecting[0], egui::Button::new("Hubungkan akun YouTube")).clicked() {
+                let path = self.google_path.clone().filter(|path| path.is_file()).or_else(||
+                    rfd::FileDialog::new().add_filter("OAuth Desktop client", &["json"]).pick_file());
+                if let Some(path) = path {
+                    match oauth::google(&path) {
+                        Ok(provider) => { self.google_path = Some(path); self.connect(0, provider, ctx); }
+                        Err(message) => self.auth_message[0] = message,
+                    }
+                }
+            }
+            if self.google_path.is_some() && ui.add_enabled(!self.connecting[0], egui::Button::new("Ganti konfigurasi Google")).clicked() {
+                self.google_path = None;
+            }
+            ui.small(&self.auth_message[0]);
+            ui.separator();
+            ui.heading("TikTok");
+            ui.label(if self.tokens[1].is_empty() { "Belum terhubung" } else { "Terhubung untuk sesi ini" });
+            ui.collapsing("Konfigurasi broker TikTok", |ui| {
+                ui.label("Client key");
+                ui.text_edit_singleline(&mut self.tiktok_key);
+                ui.label("URL broker HTTPS");
+                ui.text_edit_singleline(&mut self.tiktok_broker);
+                ui.label("Kode pairing broker");
+                ui.add(egui::TextEdit::singleline(&mut self.tiktok_pairing).password(true));
+            });
+            if ui.add_enabled(!self.connecting[1], egui::Button::new("Hubungkan akun TikTok")).clicked() {
+                match oauth::tiktok(&self.tiktok_key, &self.tiktok_broker, &self.tiktok_pairing) {
+                    Ok(provider) => self.connect(1, provider, ctx),
+                    Err(message) => self.auth_message[1] = message,
+                }
+            }
+            ui.small(&self.auth_message[1]);
         });
+        self.settings = account_window;
+
+        #[cfg(windows)]
+        {
+            let mut update_window = self.update_panel;
+            egui::Window::new("Pembaruan aplikasi").open(&mut update_window).collapsible(false).show(ctx, |ui| {
+                ui.label(format!("Versi {}", env!("CARGO_PKG_VERSION")));
+                if option_env!("KIRIM_UPDATE_REPO").filter(|repo| !repo.trim().is_empty()).is_none() {
+                    ui.label("Repositori rilis publik");
+                    ui.text_edit_singleline(&mut self.update_repo);
+                }
+                if ui.add_enabled(self.update_rx.is_none() && self.staged_update.is_none(), egui::Button::new("Periksa pembaruan")).clicked() {
+                    self.check_update(ctx);
+                }
+                ui.label(&self.update_message);
+                if let Some(path) = &self.staged_update {
+                    if ui.add_enabled(!busy && !self.checking && !self.connecting.iter().any(|active| *active),
+                        egui::Button::new("Pasang dan mulai ulang")).clicked() {
+                        match updater::apply(path) {
+                            Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                            Err(message) => self.update_message = message,
+                        }
+                    }
+                }
+            });
+            self.update_panel = update_window;
+        }
     }
 }
 

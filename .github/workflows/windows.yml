@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      KIRIM_UPDATE_REPO: ${{ vars.UPDATE_RELEASE_REPO }}
     steps:
       - uses: actions/checkout@v4
       - name: Set up Rust
@@ -24,3 +26,4 @@ jobs:
           name: AutoUploader-Windows-x64
           path: target/release/auto-uploader.exe
           if-no-files-found: error
+
