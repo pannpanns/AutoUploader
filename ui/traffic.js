@@ -237,59 +237,159 @@ function renderSources(rows){
   });
 }
 
-const youtubeCache=new Map();
-let youtubeEpoch=0;
-function resetYoutube(){youtubeEpoch++;youtubeCache.clear()}
-for(const id of ["google-connect","google-replace"])byId(id).addEventListener("click",resetYoutube);
-function youtubeReport(days,force){
-  const cached=youtubeCache.get(days);
-  if(!force && cached && Date.now()-cached.time<600000)return cached.task;
-  const epoch=youtubeEpoch;
-  const item={time:Date.now()};
-  item.task=invoke("channel_stats",{days}).then(data=>{
-    if(!data.daily?.length){if(youtubeCache.get(days)===item)youtubeCache.delete(days);return data}
-    if(!("sources" in data)){
-      const end=data.daily.map(r=>r[0]).sort().pop();
-      data.pending=invoke("youtube_sources",{days,end}).catch(()=>[]).then(rows=>{
-        if(epoch===youtubeEpoch)data.sources=rows;
-        return rows;
-      });
-    }
-    return data;
-  }).catch(e=>{if(youtubeCache.get(days)===item)youtubeCache.delete(days);throw e});
-  youtubeCache.set(days,item);
-  return item.task;
+let section="overview", activeKey="", displayed=false;
+const interval=20*60*1000;
+const records=new Map(), failures=new Map(), jobs=new Map(), generations={youtube:0,tiktok:0};
+let chromeQueue=Promise.resolve();
+const cacheKey=(provider,tab,days)=>[provider,tab,days].join(":");
+const database=(provider,tab,days,mode,payload=null)=>invoke("report_db",{provider,tab,days,mode,payload});
+const periodsByPlatform={youtube:28,tiktok:28};
+function currentTime(time){
+ return new Date(time).toLocaleString("id-ID",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 }
-const studioCache=new Map();
-let cacheEpoch=0;
-function clearStudioCache(){studioCache.clear();cacheEpoch++}
-let studioTask=null, studioDays=0, section="overview", activeSection="";
-function studioReport(login,days) {
-  if (studioTask && (studioDays !== days || section!==activeSection)){
-    const pending=requestId;
-    return studioTask.catch(()=>null).then(()=>pending===requestId?studioReport(login,days):null);
-  }
-  if (!studioTask) {
-    studioDays=days;
-    activeSection=section;
-    byId("studio-login").disabled=true;
-    byId("pick-report").disabled=true;
-    const key=section+":"+days, epoch=cacheEpoch;
-    studioTask=invoke("studio_sync",{login,days,section}).then(data=>{
-      if(data&&epoch===cacheEpoch) studioCache.set(key,{data,time:Date.now()});
-      return data;
-    }).finally(()=>{
-      studioTask=null;
-      byId("studio-login").disabled=false;
-      byId("pick-report").disabled=false;
-    });
-  }
-  return studioTask;
+function draw(key){
+ if(key!==activeKey || byId("traffic-page").hidden)return;
+ const [provider,tab,range]=key.split(":"), days=Number(range);
+ const entry=records.get(key), error=failures.get(key);
+ const busy=jobs.has(provider+":"+days);
+ const status=byId("report-status");
+ byId("reload-stats").disabled=busy;
+ byId("loading-plot").hidden=!!entry||!!error||!busy;
+ byId("traffic-page").setAttribute("aria-busy",String(busy));
+ byId("stats-help").hidden=provider!=="youtube"||!error||!!entry;
+ if(!entry){
+   status.textContent=error||(busy?"Menyinkronkan…":"Menunggu koneksi akun…");
+   return;
+ }
+ if(displayed!==entry){
+   const data=entry.data;
+   if(provider==="youtube"){
+     renderReport(data,days);
+     byId("report").hidden=false;
+   }else if(data.section){
+     const old=byId("studio-detail").querySelector("input");
+     const search=old?.value, focus=old===document.activeElement;
+     renderSection(data);
+     const next=byId("studio-detail").querySelector("input");
+     if(next && search){next.value=search;next.oninput()}
+     if(next && focus)next.focus();
+   }else renderStudio(data,days,false);
+   entry.caption=status.textContent;
+   displayed=entry;
+ }
+ status.textContent=entry.caption+" · "+currentTime(entry.time)+(error?" · "+error:busy?" · Memperbarui…":"");
 }
+function repaint(provider,days){
+ if(activeKey.startsWith(provider+":")&&activeKey.endsWith(":"+days))draw(activeKey);
+}
+function save(provider,tab,days,data){
+ const key=cacheKey(provider,tab,days);
+ failures.delete(key);
+ const entry={data,time:Date.now()};
+ records.set(key,entry);
+ draw(key);
+ return database(provider,tab,days,"save",data).catch(()=>{
+   if(records.get(key)===entry){failures.set(key,"Gagal menyimpan lokal");draw(key)}
+ });
+}
+function synchronize(provider,days,first,login=false){
+ const job=provider+":"+days;
+ if(jobs.has(job))return jobs.get(job);
+ const epoch=generations[provider];
+ const valid=()=>generations[provider]===epoch;
+ const tabs=provider==="youtube"?["channel"]:["overview","content","viewers","followers"];
+ const done=new Set();
+ for(const tab of tabs)failures.delete(cacheKey(provider,tab,days));
+ async function run(){
+   if(!valid())return;
+   if(provider==="youtube"){
+     const data=await invoke("channel_stats",{days});
+     if(!valid())return;
+     if(!data.daily?.length)throw "Belum ada laporan harian.";
+     const prior=records.get(cacheKey(provider,first,days))?.data;
+     const end=data.daily.map(row=>row[0]).sort().pop();
+     const same=prior?.name===data.name && prior.daily.map(row=>row[0]).sort().pop()===end;
+     if(same)data.sources=prior.sources;
+     await save(provider,first,days,data);
+     const sources=await invoke("youtube_sources",{days,end});
+     if(!valid())return;
+     if(!Array.isArray(sources))throw "Sumber trafik belum tersedia.";
+     data.sources=sources;
+     const key=cacheKey(provider,first,days);
+     if(activeKey===key)renderSources(sources);
+     await database(provider,first,days,"save",data);
+     return;
+   }
+   if(login){
+     const data=await invoke("studio_sync",{login:true,days,section:"overview"});
+     if(valid())await save(provider,"overview",days,data);
+     return;
+   }
+   const progress=new window.__TAURI__.core.Channel();
+   progress.onmessage=({tab,data,error})=>{
+     if(!valid())return;
+     done.add(tab);
+     const key=cacheKey(provider,tab,days);
+     if(error){failures.set(key,error);draw(key);return}
+     const actual=data.period||data.overview?.period;
+     if(actual&&actual!==days){
+       failures.set(key,"Studio mengembalikan "+actual+" hari. Coba muat ulang.");
+       draw(key);return;
+     }
+     save(provider,tab,days,data);
+   };
+   await invoke("sync_tabs",{days,first,progress});
+ }
+ const task=provider==="tiktok"?chromeQueue.then(run):Promise.resolve().then(run);
+ const settled=task.catch(error=>{
+   if(valid())for(const tab of tabs)if(!done.has(tab))failures.set(cacheKey(provider,tab,days),String(error));
+ }).finally(()=>{
+   if(jobs.get(job)===settled)jobs.delete(job);
+   if(provider==="tiktok")byId("studio-login").disabled=[...jobs.keys()].some(k=>k.startsWith("tiktok:"));
+   repaint(provider,days);
+ });
+ if(provider==="tiktok"){chromeQueue=settled;byId("studio-login").disabled=true}
+ jobs.set(job,settled);
+ repaint(provider,days);
+ return settled;
+}
+async function clearProvider(provider){
+ generations[provider]++;
+ for(const map of [records,failures])for(const key of map.keys())if(key.startsWith(provider+":"))map.delete(key);
+ if(activeKey.startsWith(provider+":")){activeKey="";displayed=false}
+ await database(provider,provider==="youtube"?"channel":"overview",28,"clear").catch(()=>{});
+}
+for(const id of ["google-connect","google-replace"])byId(id).addEventListener("click",()=>clearProvider("youtube"));
+async function cached(provider,tab,days){
+ const key=cacheKey(provider,tab,days),epoch=generations[provider];
+ if(!records.has(key)){
+   const entry=await database(provider,tab,days,"read").catch(()=>null);
+   if(entry && epoch===generations[provider]&&!records.has(key))records.set(key,entry);
+ }
+ return records.get(key);
+}
+function background(){
+ for(const provider of ["youtube","tiktok"]){
+   if(provider==="youtube"&&!model?.connected[0])continue;
+   const days=periodsByPlatform[provider];
+   synchronize(provider,days,provider==="youtube"?"channel":section);
+ }
+}
+let wasConnected=false;
+function connectionReady(){
+ const connected=!!model?.connected[0];
+ if(connected&&!wasConnected)synchronize("youtube",periodsByPlatform.youtube,"channel");
+ wasConnected=connected;
+}
+if(invoke){
+ setTimeout(background,350);
+ setInterval(background,interval);
+}
+
 async function loadTraffic(choose=false,login=false){
   const force=choose?.type==="click";
   login = login === true;
-  if(login)clearStudioCache();
+  if(login)await clearProvider("tiktok");
   const picker=byId("period");
   if(picker.options.length===3&&tiktok){
     picker.options[2].value="60";picker.options[2].text="60 hari";
@@ -310,56 +410,40 @@ async function loadTraffic(choose=false,login=false){
   byId("studio-insights").hidden=true;
   metricNames = tiktok ? ["Tayangan video","Kunjungan profil","Suka","Komentar","Dibagikan"] : youtubeNames;
   const id = ++requestId, days = +byId("period").value;
-  byId("report").hidden = byId("stats-help").hidden = true;
-  byId("report-status").textContent = tiktok?(choose?"Membaca file…":login?"Biarkan Chrome terbuka. Setelah login, laporan akan dibaca otomatis.":"Menyinkronkan TikTok Studio…"):"Mengambil laporan YouTube…";
-  byId("reload-stats").disabled = true;
-  byId("loading-plot").hidden = false;
-  byId("traffic-page").setAttribute("aria-busy","true");
-  try {
-    let data;
-    if (tiktok) {
-      const saved=studioCache.get(section+":"+days);
-      const cached=!force&&!login&&!choose&&saved&&Date.now()-saved.time<600000;
-      let report = cached?saved.data:choose ? await invoke("tiktok_stats",{choose:true}) : await studioReport(login,days);
-      if(id!==requestId) return;
-      if(!report) return loadTraffic();
-      if(report.section)renderSection(report);
-      else renderStudio(report,days,choose);
-      if(cached)byId("report-status").textContent+=" · "+new Date(saved.time).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"});
-      return;
-    } else data = await youtubeReport(days,force);
-    if(id!==requestId) return;
-    if(!data.daily?.length){
-      byId("report-status").textContent = data.name+" · Belum ada laporan harian.";
-      return;
-    }
-    renderReport(data,days);
-    if(data.pending && !("sources" in data)){
-      byId("origins").textContent="Memuat sumber…";
-      data.pending.then(rows=>{if(id===requestId)renderSources(rows)});
-    }
-    byId("report").hidden = false;
-  } catch(error){
-    if(id!==requestId) return;
-    byId("report-status").textContent = String(error);
-    byId("stats-help").hidden = tiktok;
-  } finally {
-    if(id===requestId) {
-      byId("reload-stats").disabled = false;
-      byId("loading-plot").hidden = true;
-      byId("traffic-page").setAttribute("aria-busy","false");
-    }
+  const provider=tiktok?"tiktok":"youtube",tab=tiktok?section:"channel";
+  periodsByPlatform[provider]=days;
+  const key=cacheKey(provider,tab,days);
+  activeKey=key;displayed=false;
+  byId("report").hidden=byId("stats-help").hidden=byId("loading-plot").hidden=true;
+  byId("report-status").textContent="";
+  if(choose){
+    activeKey="";
+    try{
+      const report=await invoke("tiktok_stats",{choose:true});
+      if(id!==requestId)return;
+      if(!report)return loadTraffic();
+      renderStudio(report,days,true);
+    }catch(e){if(id===requestId)byId("report-status").textContent=String(e)}
+    return;
   }
+  const entry=await cached(provider,tab,days);
+  if(id!==requestId)return;
+  draw(key);
+  if(force||login||!entry||Date.now()-entry.time>=interval)synchronize(provider,days,tab,login);
 }
 const platforms = [...byId("stat-tabs").children];
 platforms.forEach((button,i)=>button.onclick=()=>{
   if(tiktok===Boolean(i)) return;
   tiktok=Boolean(i);
+  const select=byId("period");
+  const desired=periodsByPlatform[tiktok?"tiktok":"youtube"];
+  if(tiktok&&select.options.length===3){select.options[2].value="60";select.options[2].text="60 hari";select.add(new Option("365 hari","365"))}
+  select.value=String(desired===90&&select.options.length===4?60:desired);
   selectedMetric=0;
   platforms.forEach((item,k)=>item.setAttribute("aria-pressed",String(i===k)));
   loadTraffic();
 });
-byId("studio-login").onclick = ()=>{clearStudioCache();return section==="overview"?loadTraffic(false,true):action("studio_full",{section})};
+byId("studio-login").onclick = async()=>{if(section==="overview")return loadTraffic(false,true);await clearProvider("tiktok");return action("studio_full",{section})};
 byId("pick-report").onclick = ()=>loadTraffic(true);
 byId("stats-account").onclick = ()=>openAccount(0);
 byId("period").onchange = byId("reload-stats").onclick = loadTraffic;

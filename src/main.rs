@@ -1,5 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod reports;
+#[tauri::command]
+async fn sync_tabs(handle:tauri::AppHandle,days:u32,first:String,progress:tauri::ipc::Channel<serde_json::Value>)->Result<(),String>{
+    let root=handle.path().app_local_data_dir().map_err(|_|"Folder aplikasi tidak tersedia.")?;
+    tauri::async_runtime::spawn_blocking(move||studio::batch(root,days,first,progress)).await
+        .map_err(|_|"Sinkronisasi terhenti.".to_owned())?
+}
 mod analytics;
 #[tauri::command]
 async fn youtube_sources(app: Managed<'_, Shared>, days:u32,end:String)->Result<serde_json::Value,String>{
@@ -579,7 +586,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![youtube_sources, studio_full, open_studio_video, studio_sync, apply_thumbnail, tiktok_stats, channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
+        .invoke_handler(tauri::generate_handler![reports::report_db,sync_tabs,youtube_sources, studio_full, open_studio_video, studio_sync, apply_thumbnail, tiktok_stats, channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
             connect_google, connect_tiktok, check_update, install_update, open_resource, open_youtube])
         .run(tauri::generate_context!())
         .expect("Lintas Klip tidak dapat dimulai");

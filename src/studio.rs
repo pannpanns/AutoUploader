@@ -179,6 +179,29 @@ fn wrap(script:String,days:u32)->String{
     let range=include_str!("period.js").replace("__DAYS__",&days.to_string());
     format!("({range}) || ({script})")
 }
+pub fn batch(root:PathBuf,days:u32,first:String,progress:tauri::ipc::Channel<Value>)->Result<(),String>{
+    let _guard=LOCK.try_lock().map_err(|_|"Chrome sedang digunakan.")?;
+    let mut tabs=["overview","content","viewers","followers"];
+    if !matches!(days,7|28|60|365){return Err("Periode tidak tersedia.".into())}
+    let pos=tabs.iter().position(|v|*v==first.as_str()).ok_or("Tab tidak tersedia.")?;
+    tabs.swap(0,pos);
+    let dir=root.join("StudioChrome");
+    if !dir.join("Default").is_dir(){return Err(LOGIN.into())}
+    let mut browser=Browser::start(&dir,false)?;
+    for tab in tabs {
+        let script=if tab=="overview"{include_str!("studio.js")}else{include_str!("sections.js")};
+        let script=script.replace("__SECTION__",tab).replace("__DAYS__",&days.to_string());
+        let url=format!("https://www.tiktok.com/tiktokstudio/analytics/{tab}");
+        let message=match browser.report(&url,&wrap(script,days),false){
+            Ok(data)=>json!({"tab":tab,"data":data}),
+            Err(error) if error==LOGIN=>return Err(error),
+            Err(error)=>json!({"tab":tab,"error":error}),
+        };
+        progress.send(message).map_err(|_|"Aplikasi telah ditutup.")?;
+    }
+    Ok(())
+}
+
 pub fn sync(root:PathBuf, login:bool, days:u32, section:String) -> Result<Value,String> {
     let _guard=LOCK.try_lock().map_err(|_| "Sinkronisasi TikTok masih berlangsung.")?;
     if !matches!(days,7|28|60|365) {return Err("Periode tidak tersedia.".into())}
@@ -217,7 +240,11 @@ mod tests {
             .replace("const here = location;", "const here = new URL('https://www.tiktok.com/tiktokstudio/analytics/overview');");
         let url=tauri::Url::from_file_path(&page).unwrap();
         let dir=base.path().join("profile");
-        let report=Browser::start(&dir,false).unwrap().report(url.as_str(),&script,false).unwrap();
+        let mut browser=Browser::start(&dir,false).unwrap();
+        let report=browser.report(url.as_str(),&script,false).unwrap();
+        let second=browser.report(url.as_str(),&script,false).unwrap();
+        assert_eq!(second,report);
+        drop(browser);
         assert_eq!(report["daily"]["2026-12-01"],json!([1201,41,2,null,null]));
         std::fs::write(&page,"<body>Last 7 days<br>Video views<br>123<br>Likes<br>5<br>Comments<br>2</body>").unwrap();
         let summary=Browser::start(&dir,true).unwrap().report(url.as_str(),&script,true).unwrap();

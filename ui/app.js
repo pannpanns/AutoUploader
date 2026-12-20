@@ -478,6 +478,7 @@ async function refresh() {
   running = true;
   try {
     model = await invoke("snapshot");
+    if(typeof connectionReady==="function")connectionReady();
     render();
   } catch (error) {
     notify(error);

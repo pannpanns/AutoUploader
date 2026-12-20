@@ -37,3 +37,17 @@
 @media(prefers-reduced-motion:no-preference){
  main>section:not([hidden]),.brand-logo:hover,.guide:not([hidden]){animation:none}
 }
+#updates-page .preferences,#updates-page .guide.update-guide {
+  max-width:790px;
+  background:var(--white);
+  border:1px solid var(--rule);
+  border-radius:12px;
+  padding:22px 26px;
+}
+#updates-page .guide.update-guide{margin-top:18px;gap:0}
+#updates-page .update-guide header{padding:0 0 12px}
+#updates-page .update-guide .guide-actions{padding:18px 0 0;border-top:1px solid var(--rule)}
+#updates-page #update-note{padding:0 0 20px}
+@media(max-width:900px){
+  #updates-page .preferences,#updates-page .guide.update-guide{padding:18px 20px}
+}
