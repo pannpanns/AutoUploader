@@ -1,6 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod analytics;
+mod studio;
+
+#[tauri::command]
+async fn studio_sync(handle: tauri::AppHandle, login: bool, days: u32) -> Result<tiktok_report::Report,String> {
+    let root=handle.path().app_local_data_dir().map_err(|_| "Folder aplikasi tidak tersedia.")?;
+    tauri::async_runtime::spawn_blocking(move || studio::sync(root,login,days)).await
+        .map_err(|_| "Sinkronisasi TikTok gagal.".to_owned())?
+}
 mod thumbnail;
 
 #[tauri::command]
@@ -557,7 +565,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![apply_thumbnail, tiktok_stats, channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
+        .invoke_handler(tauri::generate_handler![studio_sync, apply_thumbnail, tiktok_stats, channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
             connect_google, connect_tiktok, check_update, install_update, open_resource, open_youtube])
         .run(tauri::generate_context!())
         .expect("Lintas Klip tidak dapat dimulai");

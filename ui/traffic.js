@@ -134,23 +134,39 @@ function renderReport(data, days) {
   });
 }
 
-async function loadTraffic(choose=false){
+let studioTask=null, studioDays=0;
+function studioReport(login,days) {
+  if (studioTask && studioDays !== days) return studioTask.then(()=>studioReport(false,days));
+  if (!studioTask) {
+    studioDays=days;
+    byId("studio-login").disabled=true;
+    byId("pick-report").disabled=true;
+    studioTask=invoke("studio_sync",{login,days}).finally(()=>{
+      studioTask=null;
+      byId("studio-login").disabled=false;
+      byId("pick-report").disabled=false;
+    });
+  }
+  return studioTask;
+}
+async function loadTraffic(choose=false,login=false){
+  login = login === true;
   choose = choose === true;
   byId("import-actions").hidden = !tiktok;
   metricNames = tiktok ? ["Penayangan","Suka","Komentar"] : youtubeNames;
   const id = ++requestId, days = +byId("period").value;
   byId("report").hidden = byId("stats-help").hidden = true;
-  byId("report-status").textContent = tiktok?"Membaca laporan TikTok…":"Mengambil laporan YouTube…";
+  byId("report-status").textContent = tiktok?(choose?"Membaca file…":login?"Masuk di Edge, lalu tutup jendela TikTok untuk menyinkronkan.":"Menyinkronkan TikTok Studio…"):"Mengambil laporan YouTube…";
   byId("reload-stats").disabled = true;
   byId("loading-plot").hidden = false;
   byId("traffic-page").setAttribute("aria-busy","true");
   try {
     let data;
     if (tiktok) {
-      let report = await invoke("tiktok_stats",{choose});
+      let report = choose ? await invoke("tiktok_stats",{choose:true}) : await studioReport(login,days);
       if(id!==requestId) return;
-      if(!report) report = await invoke("tiktok_stats",{choose:false});
-      data = {name:"TikTok · File lokal",daily:Object.entries(report).map(([date,values])=>[date,...values])};
+      if(!report) return loadTraffic();
+      data = {name:choose?"TikTok · File lokal":"TikTok Studio",daily:Object.entries(report).map(([date,values])=>[date,...values])};
     } else data = await invoke("channel_stats",{days});
     if(id!==requestId) return;
     if(!data.daily?.length){
@@ -179,6 +195,7 @@ platforms.forEach((button,i)=>button.onclick=()=>{
   platforms.forEach((item,k)=>item.setAttribute("aria-pressed",String(i===k)));
   loadTraffic();
 });
+byId("studio-login").onclick = ()=>loadTraffic(false,true);
 byId("pick-report").onclick = ()=>loadTraffic(true);
 byId("stats-account").onclick = ()=>openAccount(0);
 byId("period").onchange = byId("reload-stats").onclick = loadTraffic;
