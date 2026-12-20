@@ -156,7 +156,7 @@ async function loadTraffic(choose=false,login=false){
   metricNames = tiktok ? ["Penayangan","Suka","Komentar"] : youtubeNames;
   const id = ++requestId, days = +byId("period").value;
   byId("report").hidden = byId("stats-help").hidden = true;
-  byId("report-status").textContent = tiktok?(choose?"Membaca file…":login?"Masuk di Edge, lalu tutup jendela TikTok untuk menyinkronkan.":"Menyinkronkan TikTok Studio…"):"Mengambil laporan YouTube…";
+  byId("report-status").textContent = tiktok?(choose?"Membaca file…":login?"Masuk di Chrome, lalu tutup jendela TikTok untuk menyinkronkan.":"Menyinkronkan TikTok Studio…"):"Mengambil laporan YouTube…";
   byId("reload-stats").disabled = true;
   byId("loading-plot").hidden = false;
   byId("traffic-page").setAttribute("aria-busy","true");

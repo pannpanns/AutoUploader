@@ -5,14 +5,14 @@ use std::{net::TcpStream, path::{Path,PathBuf}, process::{Command,Child,Stdio}, 
 use tungstenite::{Message, WebSocket};
 
 const URL: &str = "https://www.tiktok.com/tiktokstudio/analytics/overview";
-const LOGIN: &str = "Masuk atau verifikasi di Edge, lalu tutup jendela TikTok dan muat ulang.";
-const EDGE: &str = "Edge tidak merespons. Tutup jendela TikTok Lintas Klip dan coba lagi.";
+const LOGIN: &str = "Masuk atau verifikasi di Chrome, lalu tutup jendela TikTok dan muat ulang.";
+const CHROME: &str = "Chrome tidak merespons. Tutup jendela TikTok Lintas Klip dan coba lagi.";
 static LOCK: Mutex<()> = Mutex::new(());
 
-fn edge(dir: &Path) -> Result<Command,String> {
-    let exe = ["ProgramFiles(x86)","ProgramFiles"].iter().filter_map(std::env::var_os)
-        .map(|p|PathBuf::from(p).join("Microsoft/Edge/Application/msedge.exe"))
-        .find(|p|p.is_file()).ok_or("Microsoft Edge tidak ditemukan.")?;
+fn chrome(dir: &Path) -> Result<Command,String> {
+    let exe = ["ProgramFiles","ProgramFiles(x86)","LOCALAPPDATA"].iter().filter_map(std::env::var_os)
+        .map(|p|PathBuf::from(p).join("Google/Chrome/Application/chrome.exe"))
+        .find(|p|p.is_file()).ok_or("Google Chrome tidak ditemukan. Instal Chrome untuk menyinkronkan TikTok.")?;
     let mut cmd = Command::new(exe);
     cmd.arg(format!("--user-data-dir={}",dir.display()))
         .args(["--no-first-run","--no-default-browser-check","--disable-background-mode"])
@@ -41,41 +41,41 @@ struct Browser {
 impl Browser {
     fn start(dir:&Path) -> Result<Self,String> {
         let port_file = dir.join("DevToolsActivePort");
-        if port_file.exists() {std::fs::remove_file(&port_file).map_err(|_| EDGE)?;}
-        let mut child = Process(edge(dir)?.args(["--headless=new","--remote-debugging-port=0",
+        if port_file.exists() {std::fs::remove_file(&port_file).map_err(|_| CHROME)?;}
+        let mut child = Process(chrome(dir)?.args(["--headless","--remote-debugging-port=0",
             "--remote-debugging-address=127.0.0.1","--window-size=1440,1000","about:blank"])
-            .spawn().map_err(|_| EDGE)?);
+            .spawn().map_err(|_| CHROME)?);
         for _ in 0..100 {
             sleep(Duration::from_millis(120));
-            if child.0.try_wait().map_err(|_| EDGE)?.is_some() { return Err(EDGE.into()); }
+            if child.0.try_wait().map_err(|_| CHROME)?.is_some() { return Err(CHROME.into()); }
             let Ok(file) = std::fs::read_to_string(&port_file) else {continue};
             let mut lines = file.lines();
             let Some(port) = lines.next().and_then(|s|s.parse::<u16>().ok()) else {continue};
             let Some(path) = lines.next().filter(|s|s.starts_with("/devtools/browser/")) else {continue};
-            let stream = TcpStream::connect(("127.0.0.1",port)).map_err(|_| EDGE)?;
-            stream.set_read_timeout(Some(Duration::from_secs(8))).map_err(|_| EDGE)?;
-            stream.set_write_timeout(Some(Duration::from_secs(5))).map_err(|_| EDGE)?;
-            let (socket,_) = tungstenite::client(format!("ws://127.0.0.1:{port}{path}"),stream).map_err(|_| EDGE)?;
+            let stream = TcpStream::connect(("127.0.0.1",port)).map_err(|_| CHROME)?;
+            stream.set_read_timeout(Some(Duration::from_secs(8))).map_err(|_| CHROME)?;
+            stream.set_write_timeout(Some(Duration::from_secs(5))).map_err(|_| CHROME)?;
+            let (socket,_) = tungstenite::client(format!("ws://127.0.0.1:{port}{path}"),stream).map_err(|_| CHROME)?;
             return Ok(Self {socket, serial:0, _child:child});
         }
-        Err(EDGE.into())
+        Err(CHROME.into())
     }
 
     fn call(&mut self, method:&str, params:Value, session:Option<&str>) -> Result<Value,String> {
         self.serial+=1;
         let mut req = json!({"id":self.serial,"method":method,"params":params});
         if let Some(s)=session {req["sessionId"]=json!(s);}
-        self.socket.send(Message::Text(req.to_string().into())).map_err(|_| EDGE)?;
+        self.socket.send(Message::Text(req.to_string().into())).map_err(|_| CHROME)?;
         let start=Instant::now();
         while start.elapsed()<Duration::from_secs(10) {
-            let Message::Text(text)=self.socket.read().map_err(|_| EDGE)? else {continue};
-            let answer:Value=serde_json::from_str(&text).map_err(|_| EDGE)?;
+            let Message::Text(text)=self.socket.read().map_err(|_| CHROME)? else {continue};
+            let answer:Value=serde_json::from_str(&text).map_err(|_| CHROME)?;
             if answer["id"]==self.serial {
-                if answer.get("error").is_some() {return Err(EDGE.into())}
+                if answer.get("error").is_some() {return Err(CHROME.into())}
                 return Ok(answer["result"].clone())
             }
         }
-        Err(EDGE.into())
+        Err(CHROME.into())
     }
 
     fn report(&mut self, url:&str, script:&str) -> Result<Report,String> {
@@ -83,13 +83,13 @@ impl Browser {
         self.call("Browser.setDownloadBehavior",json!({"behavior":"allow","downloadPath":out.path()}),None)?;
         let target=self.call("Target.createTarget",json!({"url":"about:blank"}),None)?;
         let attached=self.call("Target.attachToTarget",json!({"targetId":target["targetId"],"flatten":true}),None)?;
-        let session=Some(attached["sessionId"].as_str().ok_or(EDGE)?);
+        let session=Some(attached["sessionId"].as_str().ok_or(CHROME)?);
         self.call("Page.navigate",json!({"url":url}),session)?;
         let start=Instant::now();
         let mut outside=false;
         while start.elapsed()<Duration::from_secs(40) {
             sleep(Duration::from_millis(700));
-            for item in std::fs::read_dir(out.path()).map_err(|_| EDGE)?.flatten() {
+            for item in std::fs::read_dir(out.path()).map_err(|_| CHROME)?.flatten() {
                 let path=item.path();
                 let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_lowercase();
                 if matches!(ext.as_str(),"csv"|"xlsx") && item.file_type().is_ok_and(|f|f.is_file()) {
@@ -103,7 +103,7 @@ impl Browser {
                 _ => outside=false,
             }
         }
-        Err(if outside {LOGIN} else {"Laporan tidak tersedia. Periksa sesi atau tampilan TikTok Studio di Edge."}.into())
+        Err(if outside {LOGIN} else {"Laporan tidak tersedia. Periksa sesi atau tampilan TikTok Studio di Chrome."}.into())
     }
 }
 impl Drop for Browser {
@@ -115,11 +115,11 @@ impl Drop for Browser {
 pub fn sync(root:PathBuf, login:bool, days:u32) -> Result<Report,String> {
     let _guard=LOCK.try_lock().map_err(|_| "Sinkronisasi TikTok masih berlangsung.")?;
     if !matches!(days,7|28|90) {return Err("Periode tidak tersedia.".into())}
-    let dir=root.join("StudioEdge");
+    let dir=root.join("StudioChrome");
     if login {
-        let mut child=edge(&dir)?.args(["--new-window",URL]).spawn().map_err(|_| EDGE)?;
+        let mut child=chrome(&dir)?.args(["--new-window",URL]).spawn().map_err(|_| CHROME)?;
         let start=Instant::now();
-        while child.try_wait().map_err(|_| EDGE)?.is_none() {
+        while child.try_wait().map_err(|_| CHROME)?.is_none() {
             if start.elapsed().as_secs()>300 {return Err(LOGIN.into())}
             sleep(Duration::from_millis(400));
         }
