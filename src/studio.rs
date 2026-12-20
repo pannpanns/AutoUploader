@@ -1,11 +1,11 @@
-use crate::tiktok_report::{self, Report};
+use crate::tiktok_report;
 use serde_json::{Value,json};
 use std::{net::TcpStream, path::{Path,PathBuf}, process::{Command,Child,Stdio}, sync::Mutex,
     thread::sleep, time::{Duration,Instant}};
 use tungstenite::{Message, WebSocket};
 
 const URL: &str = "https://www.tiktok.com/tiktokstudio/analytics/overview";
-const LOGIN: &str = "Masuk atau verifikasi di Chrome, lalu tutup jendela TikTok dan muat ulang.";
+const LOGIN: &str = "Buka TikTok di Chrome untuk masuk atau menyelesaikan verifikasi.";
 const CHROME: &str = "Chrome tidak merespons. Tutup jendela TikTok Lintas Klip dan coba lagi.";
 static LOCK: Mutex<()> = Mutex::new(());
 
@@ -39,10 +39,12 @@ struct Browser {
 }
 
 impl Browser {
-    fn start(dir:&Path) -> Result<Self,String> {
+    fn start(dir:&Path, visible:bool) -> Result<Self,String> {
         let port_file = dir.join("DevToolsActivePort");
         if port_file.exists() {std::fs::remove_file(&port_file).map_err(|_| CHROME)?;}
-        let mut child = Process(chrome(dir)?.args(["--headless","--remote-debugging-port=0",
+        let mut command=chrome(dir)?;
+        if !visible {command.arg("--headless");}
+        let mut child = Process(command.args(["--remote-debugging-port=0",
             "--remote-debugging-address=127.0.0.1","--window-size=1440,1000","about:blank"])
             .spawn().map_err(|_| CHROME)?);
         for _ in 0..100 {
@@ -78,32 +80,51 @@ impl Browser {
         Err(CHROME.into())
     }
 
-    fn report(&mut self, url:&str, script:&str) -> Result<Report,String> {
+    fn report(&mut self, url:&str, script:&str, visible:bool) -> Result<Value,String> {
         let out=tempfile::tempdir().map_err(|_| "Folder sementara tidak tersedia.")?;
         self.call("Browser.setDownloadBehavior",json!({"behavior":"allow","downloadPath":out.path()}),None)?;
-        let target=self.call("Target.createTarget",json!({"url":"about:blank"}),None)?;
+        let pages=self.call("Target.getTargets",json!({}),None)?;
+        let target=match pages["targetInfos"].as_array().and_then(|items|items.iter()
+            .find(|t| t["type"]=="page" && t["url"]=="about:blank")) {
+            Some(tab)=>tab.clone(),
+            None=>self.call("Target.createTarget",json!({"url":"about:blank"}),None)?,
+        };
         let attached=self.call("Target.attachToTarget",json!({"targetId":target["targetId"],"flatten":true}),None)?;
         let session=Some(attached["sessionId"].as_str().ok_or(CHROME)?);
         self.call("Page.navigate",json!({"url":url}),session)?;
         let start=Instant::now();
-        let mut outside=false;
-        while start.elapsed()<Duration::from_secs(40) {
+        let mut ready=None;
+        let mut invalid=false;
+        while start.elapsed()<Duration::from_secs(if visible {300} else {40}) {
             sleep(Duration::from_millis(700));
             for item in std::fs::read_dir(out.path()).map_err(|_| CHROME)?.flatten() {
                 let path=item.path();
                 let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_lowercase();
                 if matches!(ext.as_str(),"csv"|"xlsx") && item.file_type().is_ok_and(|f|f.is_file()) {
-                    return tiktok_report::read(&path);
+                    if let Ok(report)=tiktok_report::read(&path) {return Ok(json!(report))}
+                    invalid=true;
+                    let _=std::fs::remove_file(path);
                 }
             }
             let value=self.call("Runtime.evaluate",json!({"expression":script,"returnByValue":true,"userGesture":true}),session)?;
-            match value["result"]["value"].as_str() {
+            let result=&value["result"]["value"];
+            match result.as_str() {
+                Some("login" | "outside") if visible => {ready=None;continue},
                 Some("login") => return Err(LOGIN.into()),
-                Some("outside") => {outside=true;if start.elapsed().as_secs()>8 {return Err(LOGIN.into())}},
-                _ => outside=false,
+                Some("outside") if start.elapsed().as_secs()>8 => return Err("Chrome belum membuka halaman analitik TikTok.".into()),
+                Some("outside") => continue,
+                _ => {}
             }
+            if let Some(values)=result["summary"].as_array() {
+                if values.len()==3 && values.iter().all(|v|v.as_str().is_some_and(|s|s.len()<=32)) {
+                    return Ok(json!({"summary":values,"period":result["period"].as_u64()}));
+                }
+            }
+            if ready.get_or_insert_with(Instant::now).elapsed().as_secs()>35 {break}
         }
-        Err(if outside {LOGIN} else {"Laporan tidak tersedia. Periksa sesi atau tampilan TikTok Studio di Chrome."}.into())
+        if invalid {return Err("Format unduhan TikTok belum dikenali.".into())}
+        if ready.is_none() {return Err(LOGIN.into())}
+        Err("Angka Overview belum terbaca dan laporan harian belum diterima. Coba buka Studio lewat Chrome.".into())
     }
 }
 impl Drop for Browser {
@@ -112,21 +133,13 @@ impl Drop for Browser {
     }
 }
 
-pub fn sync(root:PathBuf, login:bool, days:u32) -> Result<Report,String> {
+pub fn sync(root:PathBuf, login:bool, days:u32) -> Result<Value,String> {
     let _guard=LOCK.try_lock().map_err(|_| "Sinkronisasi TikTok masih berlangsung.")?;
     if !matches!(days,7|28|90) {return Err("Periode tidak tersedia.".into())}
     let dir=root.join("StudioChrome");
-    if login {
-        let mut child=chrome(&dir)?.args(["--new-window",URL]).spawn().map_err(|_| CHROME)?;
-        let start=Instant::now();
-        while child.try_wait().map_err(|_| CHROME)?.is_none() {
-            if start.elapsed().as_secs()>300 {return Err(LOGIN.into())}
-            sleep(Duration::from_millis(400));
-        }
-    }
-    if !dir.join("Default").is_dir() {return Err(LOGIN.into())}
+    if !login && !dir.join("Default").is_dir() {return Err(LOGIN.into())}
     let script=include_str!("studio.js").replace("__DAYS__", &days.to_string());
-    Browser::start(&dir)?.report(URL,&script)
+    Browser::start(&dir,login)?.report(URL,&script,login)
 }
 
 #[cfg(all(test,target_os="windows"))]
@@ -152,8 +165,11 @@ mod tests {
             .replace("const here = location;", "const here = new URL('https://www.tiktok.com/tiktokstudio/analytics/overview');");
         let url=tauri::Url::from_file_path(&page).unwrap();
         let dir=base.path().join("profile");
-        let report=Browser::start(&dir).unwrap().report(url.as_str(),&script).unwrap();
-        assert_eq!(report["2026-12-01"],[1201,41,2]);
-        assert!(Browser::start(&dir).is_ok());
+        let report=Browser::start(&dir,false).unwrap().report(url.as_str(),&script,false).unwrap();
+        assert_eq!(report["2026-12-01"],json!([1201,41,2]));
+        std::fs::write(&page,"<body>Last 7 days<br>Video views<br>123<br>Likes<br>5<br>Comments<br>2</body>").unwrap();
+        let summary=Browser::start(&dir,true).unwrap().report(url.as_str(),&script,true).unwrap();
+        assert_eq!(summary["summary"],json!(["123","5","2"]));
+        assert_eq!(summary["period"],7);
     }
 }

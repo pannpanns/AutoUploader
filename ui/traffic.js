@@ -81,7 +81,26 @@ function renderChart(series) {
   focusDay(values.lastIndexOf(Math.max(...known)));
 }
 
+function renderOverview(report, days) {
+  const metrics = byId("metrics");
+  metrics.replaceChildren();
+  const period = report.period ? report.period+" hari" : "Periode sesuai Studio";
+  byId("report-status").textContent = "TikTok Studio · "+period;
+  report.summary.forEach((value,i)=>{
+    const item=element(metrics,"button");
+    item.disabled=true;
+    element(item,"span",metricNames[i]);
+    element(item,"strong",value);
+  });
+  byId("comparison").textContent = (report.period && report.period!==days
+    ? "Studio menampilkan "+period+". " : "")+"Ringkasan saja. Rincian per hari belum tersedia.";
+  byId("chart").parentElement.hidden = true;
+  byId("origins").parentElement.hidden = true;
+  byId("report").hidden = false;
+}
+
 function renderReport(data, days) {
+  byId("chart").parentElement.hidden = false;
   const rows = periods(data.daily,days), current = rows.slice(days);
   const metrics = byId("metrics"), sources = byId("origins");
   metrics.replaceChildren();
@@ -156,7 +175,7 @@ async function loadTraffic(choose=false,login=false){
   metricNames = tiktok ? ["Penayangan","Suka","Komentar"] : youtubeNames;
   const id = ++requestId, days = +byId("period").value;
   byId("report").hidden = byId("stats-help").hidden = true;
-  byId("report-status").textContent = tiktok?(choose?"Membaca file…":login?"Masuk di Chrome, lalu tutup jendela TikTok untuk menyinkronkan.":"Menyinkronkan TikTok Studio…"):"Mengambil laporan YouTube…";
+  byId("report-status").textContent = tiktok?(choose?"Membaca file…":login?"Biarkan Chrome terbuka. Setelah login, Overview akan dibaca otomatis.":"Menyinkronkan TikTok Studio…"):"Mengambil laporan YouTube…";
   byId("reload-stats").disabled = true;
   byId("loading-plot").hidden = false;
   byId("traffic-page").setAttribute("aria-busy","true");
@@ -166,6 +185,7 @@ async function loadTraffic(choose=false,login=false){
       let report = choose ? await invoke("tiktok_stats",{choose:true}) : await studioReport(login,days);
       if(id!==requestId) return;
       if(!report) return loadTraffic();
+      if(Array.isArray(report.summary)) return renderOverview(report,days);
       data = {name:choose?"TikTok · File lokal":"TikTok Studio",daily:Object.entries(report).map(([date,values])=>[date,...values])};
     } else data = await invoke("channel_stats",{days});
     if(id!==requestId) return;

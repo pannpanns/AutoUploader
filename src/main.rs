@@ -4,7 +4,7 @@ mod analytics;
 mod studio;
 
 #[tauri::command]
-async fn studio_sync(handle: tauri::AppHandle, login: bool, days: u32) -> Result<tiktok_report::Report,String> {
+async fn studio_sync(handle: tauri::AppHandle, login: bool, days: u32) -> Result<serde_json::Value,String> {
     let root=handle.path().app_local_data_dir().map_err(|_| "Folder aplikasi tidak tersedia.")?;
     tauri::async_runtime::spawn_blocking(move || studio::sync(root,login,days)).await
         .map_err(|_| "Sinkronisasi TikTok gagal.".to_owned())?

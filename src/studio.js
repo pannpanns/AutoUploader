@@ -1,6 +1,6 @@
 (() => {
   const here = location;
-  if (here.protocol !== "https:" || here.hostname !== "www.tiktok.com") return "outside";
+  if (here.protocol !== "https:" || !["www.tiktok.com","tiktok.com"].includes(here.hostname)) return "outside";
   if (/login|captcha|verify|challenge/i.test(here.pathname)) return "login";
   const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
   const find = (scope,selector,pattern) => [...scope.querySelectorAll(selector)].find(el =>
@@ -25,11 +25,22 @@
     if (Date.now()-state.at<2500) return "wait";
     document.body.click();state.phase=2;
   }
+  // Only visible overview labels. Never return page contents or account details.
+  const text = document.body?.innerText || "";
+  const read = label => text.match(new RegExp("(?:^|\\s)(?:"+label+")\\s+([0-9][0-9.,]*(?:\\s?(?:K|M|B|rb|jt))?)(?=\\s|$)","i"))?.[1];
+  const summary = [read("video views|post views|tayangan video|penayangan video"),
+    read("likes|suka"),read("comments|komentar")];
+  if (summary.every(Boolean) && state.phase!==1) {
+    const period = Number(text.match(/(?:last\s+)?(7|28|30|60|90)\s+(?:days|hari)(?: terakhir)?\b/i)?.[1]) || null;
+    const key = JSON.stringify([summary,period]);
+    if (state.key!==key) {state.key=key;state.since=Date.now();}
+    if (Date.now()-state.since > (state.phase>=3?14000:5500)) return {summary,period};
+  }
   const exportLabel = /^(download data|export data|export|download|unduh data|unduh|ekspor data|ekspor)$/i;
   const dialog = [...document.querySelectorAll('[role=dialog], [class*=modal], [class*=Modal]')].find(el =>
     visible(el) && /xlsx|csv|export overview|ekspor ringkasan/i.test(el.innerText));
   if (state.phase<3 && !dialog) {
-    const button = find(document,controls,exportLabel);
+    const button = find(document,controls+', [aria-label], [title],span,div',exportLabel);
     return button ? click(button,3) : "wait";
   }
   if (state.phase<4) {
