@@ -20,4 +20,5 @@
 .dark .target-choice input:checked+span{background:#176c54;border-color:#65dbb3}
 .dark .file-zone[data-filled]{background:#1b2331}
 .dark .preview-fallback .button{color:var(--ink)}
-.dark #studio-nav button[aria-pressed=true]{border-color:#90c4ff}
+.dark #studio-nav button[aria-pressed=true]{border-color:#90c4ff}.dark .rail,.dark .brand{color:#f0f5ff}
+.dark #studio-preview,.dark #studio-detail img{filter:invert(1) hue-rotate(180deg) brightness(1.25);background:#fff;border-radius:8px}
