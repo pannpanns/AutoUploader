@@ -22,3 +22,18 @@
 .dark .preview-fallback .button{color:var(--ink)}
 .dark #studio-nav button[aria-pressed=true]{border-color:#90c4ff}.dark .rail,.dark .brand{color:#f0f5ff}
 .dark #studio-preview,.dark #studio-detail img{filter:invert(1) hue-rotate(180deg) brightness(1.25);background:#fff;border-radius:8px}
+.rail-footer{margin-top:auto}
+.preferences,#updates-page .update-guide{background:none;border:0;border-radius:0;max-width:790px}
+.preferences{display:flex;align-items:center;justify-content:space-between;padding:22px 0;border-block:1px solid var(--rule);font-weight:600}
+.preferences #theme{margin:0;width:190px;color:var(--ink);padding:10px 14px}
+#updates-page .update-guide header{padding:24px 0 10px}
+#updates-page .update-guide h2{font-size:16px;font-weight:600}
+#updates-page #update-note{padding:0 0 20px}
+#updates-page .guide-actions{padding:0;border:none}
+.platform,.guide,.trend,.origins,.file-zone,#studio-detail article,#studio-detail>dl,#studio-insights article{border-radius:10px}
+.masthead h1,.traffic-head h1{font-size:30px;font-weight:620;letter-spacing:-.025em}
+#traffic-page .tabs,#accounts-page .tabs{box-shadow:none}
+#metrics strong{font-size:clamp(21px,2.3vw,29px)}
+@media(prefers-reduced-motion:no-preference){
+ main>section:not([hidden]),.brand-logo:hover,.guide:not([hidden]){animation:none}
+}

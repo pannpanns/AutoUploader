@@ -1,12 +1,9 @@
-const themeButton=document.getElementById("theme");
-function setTheme(dark){
- document.documentElement.classList.toggle("dark",dark);
- themeButton.textContent=dark?"☀ Mode terang":"☾ Mode gelap";
- themeButton.setAttribute("aria-pressed",String(dark));
+const themeSelect=document.getElementById("theme");
+const windowsDark=matchMedia("(prefers-color-scheme: dark)");
+themeSelect.value=localStorage.getItem("theme")||"system";
+function applyTheme(){
+  document.documentElement.classList.toggle("dark",themeSelect.value==="dark"||(themeSelect.value==="system"&&windowsDark.matches));
 }
-setTheme((localStorage.getItem("theme")|| (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"))==="dark");
-themeButton.onclick=()=>{
- const dark=!document.documentElement.classList.contains("dark");
- localStorage.setItem("theme",dark?"dark":"light");
- setTheme(dark);
-};
+themeSelect.onchange=()=>{localStorage.setItem("theme",themeSelect.value);applyTheme()};
+windowsDark.addEventListener("change",applyTheme);
+applyTheme();

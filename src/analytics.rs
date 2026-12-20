@@ -22,10 +22,10 @@ pub fn load(token: String, days: u32) -> Result<Value, String> {
     if !matches!(days, 7 | 28 | 90) { return Err("Periode tidak tersedia.".into()); }
     let client = Client::builder().timeout(Duration::from_secs(18)).build()
         .map_err(|_| "Koneksi gagal.")?;
-    let channel = get(&client, &token, "https://www.googleapis.com/youtube/v3/channels",
-        &[("part","snippet,statistics"), ("mine","true")])?;
-    let info = &channel["items"][0];
-    if info.is_null() { return Err("Channel YouTube tidak ditemukan.".into()); }
+    let http=client.clone();
+    let auth=token.clone();
+    let channel=std::thread::spawn(move || get(&http,&auth,"https://www.googleapis.com/youtube/v3/channels",
+        &[("part","snippet,statistics"),("mine","true"),("fields","items(id,snippet/title,statistics/subscriberCount)")]));
     let report = |start: String, end: String, dim: &str, metrics: &str| {
         get(&client, &token, "https://youtubeanalytics.googleapis.com/v2/reports",
             &[("ids","channel==MINE"), ("startDate",&start), ("endDate",&end),
@@ -34,12 +34,20 @@ pub fn load(token: String, days: u32) -> Result<Value, String> {
     let today = Utc::now().date_naive();
     let daily = report((today - Days::new(u64::from(days)*2+10)).to_string(),
         (today - Days::new(1)).to_string(), "day", "views,estimatedMinutesWatched,subscribersGained,subscribersLost")?;
-    let last = daily["rows"].as_array().and_then(|rows| rows.iter()
-        .filter_map(|row| row[0].as_str()?.parse::<chrono::NaiveDate>().ok()).max());
-    let sources = last.and_then(|date| report((date - Days::new(u64::from(days)-1)).to_string(),
-        date.to_string(), "insightTrafficSourceType", "views").ok());
-    Ok(json!({"name":info["snippet"]["title"], "total":info["statistics"]["subscriberCount"],
-        "daily":daily["rows"], "sources":sources.map(|v| v["rows"].clone())}))
+    let profile=channel.join().map_err(|_|"Gagal membaca channel.")??;
+    let info=&profile["items"][0];
+    if info.is_null(){return Err("Channel YouTube tidak ditemukan.".into())}
+    Ok(json!({"name":info["snippet"]["title"],"total":info["statistics"]["subscriberCount"],"daily":daily["rows"]}))
+}
+
+pub fn sources(token:String,days:u32,end:String)->Result<Value,String>{
+    if !matches!(days,7|28|90){return Err("Periode tidak tersedia.".into())}
+    let date=end.parse::<chrono::NaiveDate>().map_err(|_|"Tanggal tidak valid.")?;
+    let start=date.checked_sub_days(Days::new(u64::from(days)-1)).ok_or("Tanggal tidak valid.")?.to_string();
+    let client=Client::builder().timeout(Duration::from_secs(12)).build().map_err(|_|"Koneksi gagal.")?;
+    let report=get(&client,&token,"https://youtubeanalytics.googleapis.com/v2/reports",
+        &[("ids","channel==MINE"),("startDate",&start),("endDate",&end),("dimensions","insightTrafficSourceType"),("metrics","views")])?;
+    Ok(report["rows"].clone())
 }
 
 #[cfg(test)]

@@ -217,7 +217,12 @@ function renderReport(data, days) {
   });
   selectMetric(selectedMetric);
   sources.parentElement.hidden = tiktok;
-  const list = data.sources || [];
+  renderSources(data.sources);
+}
+function renderSources(rows){
+  const sources=byId("origins");
+  sources.replaceChildren();
+  const list = Array.isArray(rows)?rows:[];
   const total = list.reduce((n,row)=>n+row[1],0);
   if(!total) element(sources,"p","Rincian sumber belum tersedia.");
   list.sort((a,b)=>b[1]-a[1]).slice(0,5).forEach(([key,count],i)=>{
@@ -232,6 +237,29 @@ function renderReport(data, days) {
   });
 }
 
+const youtubeCache=new Map();
+let youtubeEpoch=0;
+function resetYoutube(){youtubeEpoch++;youtubeCache.clear()}
+for(const id of ["google-connect","google-replace"])byId(id).addEventListener("click",resetYoutube);
+function youtubeReport(days,force){
+  const cached=youtubeCache.get(days);
+  if(!force && cached && Date.now()-cached.time<600000)return cached.task;
+  const epoch=youtubeEpoch;
+  const item={time:Date.now()};
+  item.task=invoke("channel_stats",{days}).then(data=>{
+    if(!data.daily?.length){if(youtubeCache.get(days)===item)youtubeCache.delete(days);return data}
+    if(!("sources" in data)){
+      const end=data.daily.map(r=>r[0]).sort().pop();
+      data.pending=invoke("youtube_sources",{days,end}).catch(()=>[]).then(rows=>{
+        if(epoch===youtubeEpoch)data.sources=rows;
+        return rows;
+      });
+    }
+    return data;
+  }).catch(e=>{if(youtubeCache.get(days)===item)youtubeCache.delete(days);throw e});
+  youtubeCache.set(days,item);
+  return item.task;
+}
 const studioCache=new Map();
 let cacheEpoch=0;
 function clearStudioCache(){studioCache.clear();cacheEpoch++}
@@ -299,13 +327,17 @@ async function loadTraffic(choose=false,login=false){
       else renderStudio(report,days,choose);
       if(cached)byId("report-status").textContent+=" · "+new Date(saved.time).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"});
       return;
-    } else data = await invoke("channel_stats",{days});
+    } else data = await youtubeReport(days,force);
     if(id!==requestId) return;
     if(!data.daily?.length){
       byId("report-status").textContent = data.name+" · Belum ada laporan harian.";
       return;
     }
     renderReport(data,days);
+    if(data.pending && !("sources" in data)){
+      byId("origins").textContent="Memuat sumber…";
+      data.pending.then(rows=>{if(id===requestId)renderSources(rows)});
+    }
     byId("report").hidden = false;
   } catch(error){
     if(id!==requestId) return;

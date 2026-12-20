@@ -1,6 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod analytics;
+#[tauri::command]
+async fn youtube_sources(app: Managed<'_, Shared>, days:u32,end:String)->Result<serde_json::Value,String>{
+    let token=app.lock().unwrap().tokens[0].clone();
+    tauri::async_runtime::spawn_blocking(move || analytics::sources(token,days,end)).await.map_err(|_|"Gagal memuat sumber.".to_owned())?
+}
 mod studio;
 
 #[tauri::command]
@@ -574,7 +579,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![studio_full, open_studio_video, studio_sync, apply_thumbnail, tiktok_stats, channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
+        .invoke_handler(tauri::generate_handler![youtube_sources, studio_full, open_studio_video, studio_sync, apply_thumbnail, tiktok_stats, channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
             connect_google, connect_tiktok, check_update, install_update, open_resource, open_youtube])
         .run(tauri::generate_context!())
         .expect("Lintas Klip tidak dapat dimulai");

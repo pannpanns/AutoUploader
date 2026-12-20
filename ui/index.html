@@ -37,8 +37,8 @@
           &amp; panduan
         </button>
         <button class="nav" data-page="updates">
-          <span class="nav-icon update-icon" aria-hidden="true">↻</span
-          >Pembaruan
+          <span class="nav-icon update-icon" aria-hidden="true">⚙</span
+          >Pengaturan
           <span
             id="update-indicator"
             class="update-indicator"
@@ -47,7 +47,7 @@
           ></span>
         </button>
       </nav>
-      <button class="nav" id="theme" aria-pressed="false">☾ Mode gelap</button><div class="rail-footer">
+      <div class="rail-footer">
         <span class="connection-dot" id="connection-dot"></span
         ><span id="connection-count">0 dari 2 akun terhubung</span>
       </div>
@@ -349,10 +349,14 @@
 
       <section id="updates-page" hidden>
         <header class="masthead">
-          <h1>Pembaruan</h1>
+          <h1>Pengaturan</h1>
         </header>
+        <div class="preferences">
+          <label for="theme">Tema aplikasi</label>
+          <select id="theme"><option value="system">Ikuti Windows</option><option value="light">Terang</option><option value="dark">Gelap</option></select>
+        </div>
         <article class="guide update-guide">
-          <header><img src="logo.png" width="44" height="44" alt=""><div><h2>Lintas Klip</h2><p>Versi <span id="version"></span></p></div></header>
+          <header><div><h2>Pembaruan</h2><p>Versi <span id="version"></span></p></div></header>
 
           <p id="update-note" role="status"></p>
           <div class="guide-actions">
