@@ -95,13 +95,17 @@ impl Browser {
         let start=Instant::now();
         let mut ready=None;
         let mut invalid=false;
+        let mut overview=Value::Null;
+        let overview_script=include_str!("overview.js");
         while start.elapsed()<Duration::from_secs(if visible {300} else {40}) {
             sleep(Duration::from_millis(700));
             for item in std::fs::read_dir(out.path()).map_err(|_| CHROME)?.flatten() {
                 let path=item.path();
                 let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_lowercase();
                 if matches!(ext.as_str(),"csv"|"xlsx") && item.file_type().is_ok_and(|f|f.is_file()) {
-                    if let Ok(report)=tiktok_report::read(&path) {return Ok(json!(report))}
+                    if let Ok(report)=tiktok_report::read(&path) {
+                        return Ok(json!({"daily":report,"overview":overview}));
+                    }
                     invalid=true;
                     let _=std::fs::remove_file(path);
                 }
@@ -115,9 +119,25 @@ impl Browser {
                 Some("outside") => continue,
                 _ => {}
             }
+            let extra=self.call("Runtime.evaluate",json!({"expression":overview_script,"returnByValue":true}),session)?;
+            let candidate=&extra["result"]["value"];
+            if candidate["metrics"].as_array().is_some_and(|a|a.len()==5) && candidate.to_string().len()<8192 {
+                overview=candidate.clone();
+            }
             if let Some(values)=result["summary"].as_array() {
                 if values.len()==3 && values.iter().all(|v|v.as_str().is_some_and(|s|s.len()<=32)) {
-                    return Ok(json!({"summary":values,"period":result["period"].as_u64()}));
+                    let mut response=json!({"summary":values,"period":result["period"].as_u64(),"overview":overview});
+                    if let Ok(bounds)=self.call("Runtime.evaluate",json!({"expression":include_str!("chart_preview.js"),"returnByValue":true}),session) {
+                        let clip=&bounds["result"]["value"];
+                        if clip.is_object() && clip["width"].as_f64().is_some_and(|w|w<=3200.0) {
+                            if let Ok(image)=self.call("Page.captureScreenshot",json!({"format":"png","clip":clip,"captureBeyondViewport":true}),session) {
+                                if let Some(png)=image["data"].as_str().filter(|s|s.len()<1_500_000) {
+                                    response["preview"]=json!(png);
+                                }
+                            }
+                        }
+                    }
+                    return Ok(response);
                 }
             }
             if ready.get_or_insert_with(Instant::now).elapsed().as_secs()>35 {break}
@@ -166,7 +186,7 @@ mod tests {
         let url=tauri::Url::from_file_path(&page).unwrap();
         let dir=base.path().join("profile");
         let report=Browser::start(&dir,false).unwrap().report(url.as_str(),&script,false).unwrap();
-        assert_eq!(report["2026-12-01"],json!([1201,41,2]));
+        assert_eq!(report["daily"]["2026-12-01"],json!([1201,41,2,null,null]));
         std::fs::write(&page,"<body>Last 7 days<br>Video views<br>123<br>Likes<br>5<br>Comments<br>2</body>").unwrap();
         let summary=Browser::start(&dir,true).unwrap().report(url.as_str(),&script,true).unwrap();
         assert_eq!(summary["summary"],json!(["123","5","2"]));

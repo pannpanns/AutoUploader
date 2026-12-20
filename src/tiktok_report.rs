@@ -2,7 +2,7 @@ use calamine::{open_workbook_auto, Reader};
 use chrono::NaiveDate;
 use std::{collections::BTreeMap, path::Path};
 
-pub type Report = BTreeMap<String, [u64; 3]>;
+pub type Report = BTreeMap<String, [Option<u64>; 5]>;
 
 fn date(value: &str) -> Option<NaiveDate> {
     let s = value.trim();
@@ -17,6 +17,8 @@ fn date(value: &str) -> Option<NaiveDate> {
 
 fn parse(rows: impl Iterator<Item=Vec<String>>) -> Option<Report> {
     let mut columns = None;
+    let mut profile=None;
+    let mut shares=None;
     let mut report = Report::new();
     for row in rows {
         let Some([day,views,likes,comments]): Option<[usize;4]> = columns else {
@@ -27,6 +29,8 @@ fn parse(rows: impl Iterator<Item=Vec<String>>) -> Option<Report> {
                 index(&["video views","post views","views","tayangan video","penayangan video","tayangan postingan","tayangan"]),
                 index(&["likes","suka","jumlah suka"]),
                 index(&["comments","komentar","jumlah komentar"])) {
+                profile=index(&["profile views","tayangan profil","kunjungan profil"]);
+                shares=index(&["shares","dibagikan","bagikan"]);
                 columns = Some([a,b,c,d]);
             }
             continue;
@@ -34,7 +38,7 @@ fn parse(rows: impl Iterator<Item=Vec<String>>) -> Option<Report> {
         if row.iter().all(|v| v.trim().is_empty()) { continue; }
         let key = date(row.get(day)?)?.to_string();
         let count = |i: usize| row.get(i)?.trim().replace([',','.', ' '],"").parse::<u64>().ok();
-        let values = [count(views)?, count(likes)?, count(comments)?];
+        let values = [Some(count(views)?),Some(count(likes)?),Some(count(comments)?),profile.and_then(count),shares.and_then(count)];
         if report.insert(key,values).is_some() {return None}
     }
     (!report.is_empty()).then_some(report)
@@ -71,6 +75,6 @@ mod tests {
     fn daily_totals() {
         let rows = [["Tanggal","Tayangan video","Suka","Komentar"],["2026-12-01","1.201","41","2"]];
         let parsed = parse(rows.iter().map(|r|r.iter().map(ToString::to_string).collect())).unwrap();
-        assert_eq!(parsed["2026-12-01"],[1201,41,2]);
+        assert_eq!(parsed["2026-12-01"],[Some(1201),Some(41),Some(2),None,None]);
     }
 }

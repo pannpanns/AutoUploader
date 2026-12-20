@@ -16,8 +16,8 @@ const motion = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matc
 let requestId = 0, selectedMetric = 0;
 
 function periods(rows, days) {
-  const map = new Map(rows.map(([date, views, minutes, gain, loss]) =>
-    [date,tiktok?[views,minutes,gain]:[views,minutes/60,gain-loss]]));
+  const map = new Map(rows.map(([date, views, minutes, gain, loss, shares]) =>
+    [date,tiktok?[views,minutes,gain,loss,shares]:[views,minutes/60,gain-loss]]));
   const end = Date.parse([...map.keys()].sort().pop());
   return Array.from({length:days*2}, (_,i)=>{
     const date = new Date(end-(days*2-1-i)*86400000).toISOString().slice(0,10);
@@ -48,6 +48,21 @@ function renderChart(series) {
   }
   for (const h of [10,52.5,95,137.5,180,y(0)])
     shape("path",{d:"M0 "+h+" H800",stroke:h===y(0)?"#b6c5ca":"#e9edf1"});
+  if(tiktok){
+    const grad=shape("linearGradient",{id:"studio-fill",x1:0,y1:0,x2:0,y2:1});
+    for(const [offset,opacity] of [[0,.18],[1,.015]]){
+      const stop=shape("stop",{offset,"stop-color":"#1475ed","stop-opacity":opacity});
+      grad.append(stop);
+    }
+    let area="";
+    values.forEach((v,i)=>{
+      if(v==null) return;
+      if(values[i-1]==null) area+="M"+x(i)+" 180";
+      area+="L"+x(i)+" "+y(v);
+      if(values[i+1]==null) area+="L"+x(i)+" 180Z";
+    });
+    shape("path",{d:area,fill:"url(#studio-fill)"});
+  }
   let line = "";
   values.forEach((v,i)=>{
     if (v == null) return;
@@ -55,20 +70,30 @@ function renderChart(series) {
     if(values[i-1]==null && values[i+1]==null)
       shape("circle",{cx:x(i),cy:y(v),r:3,fill:"currentColor"});
   });
-  shape("path",{d:line,fill:"none",stroke:"currentColor","stroke-width":3,
+  shape("path",{d:line,fill:"none",stroke:"currentColor","stroke-width":tiktok?1.8:3,
     "stroke-linejoin":"round",pathLength:1,class:"trace"});
+  if(tiktok && values.length<=28) values.forEach((v,i)=>{
+    if(v!=null) shape("circle",{cx:x(i),cy:y(v),r:3,stroke:"currentColor",fill:"white","stroke-width":1.4});
+  });
   const guide = shape("path",{stroke:"#667687","stroke-dasharray":"4 4"});
   const dot = shape("circle",{r:6,stroke:"white","stroke-width":3,fill:"currentColor"});
   dates.replaceChildren();
   for(let j=0;j<5;j++) element(dates,"span",shortDate(series[Math.round((series.length-1)*j/4)].date));
   function focusDay(i) {
     slider.value = i;
+    const tip=byId("day-tip");
+    tip.hidden=!tiktok;
+    if(tiktok){
+      tip.textContent=shortDate(series[i].date)+" · "+(values[i]==null?"—":fmt(values[i]));
+      tip.style.left="clamp(64px,"+x(i)/8+"%,calc(100% - 64px))";
+      tip.style.top="calc(38px + (100% - 66px) * "+(y(values[i]??0)/190)+" - 22px)";
+    }
     guide.setAttribute("d","M"+x(i)+" 0 V185");
     dot.setAttribute("cx",x(i));
     dot.setAttribute("cy",y(values[i]??0));
     dot.setAttribute("visibility",values[i]==null?"hidden":"visible");
     const label = shortDate(series[i].date)+"  ·  "+(values[i]==null?"Belum ada data":fmt(values[i])+" "+metricNames[selectedMetric].toLowerCase());
-    byId("reading").textContent = label;
+    byId("reading").textContent = tiktok ? metricNames[selectedMetric]+" per hari" : label;
     slider.setAttribute("aria-valuetext",label);
   }
   slider.max = series.length-1;
@@ -81,22 +106,76 @@ function renderChart(series) {
   focusDay(values.lastIndexOf(Math.max(...known)));
 }
 
-function renderOverview(report, days) {
-  const metrics = byId("metrics");
+function studioInsights(extra) {
+  const sources=byId("studio-sources"), queries=byId("studio-queries");
+  sources.replaceChildren();
+  queries.replaceChildren();
+  byId("studio-insights").hidden=false;
+  for(const [label,pct] of extra.sources||[]){
+    if(!Number.isFinite(pct) || pct<0 || pct>100) continue;
+    const row=element(sources,"div");
+    element(row,"span",label);
+    element(row,"b",fmt(pct)+"%");
+    const track=element(row,"div");
+    element(track,"div").style.width=pct+"%";
+  }
+  for(const term of extra.queries||[]) element(queries,"li",term);
+  if(!sources.children.length) element(sources,"p","Sumber belum tersedia.");
+  if(!queries.children.length) element(queries,"li","Kata pencarian belum tersedia.").className="no-queries";
+}
+
+function renderStudio(report,requested,local) {
+  const extra=report.overview||{};
+  const raw=report.daily || (report.summary ? {} : report);
+  const rows=Object.entries(raw).filter(([date])=>/^\d{4}-\d{2}-\d{2}$/.test(date))
+    .map(([date,[views,likes,comments,profile,shares]])=>[date,views,profile,likes,comments,shares]);
+  const hasRows=rows.length>0;
+  const actual=extra.period||report.period;
+  const days=hasRows?requested:actual;
+  const matching=!hasRows || actual===days;
+  const series=hasRows?periods(rows,days):[], current=series.slice(days);
+  const metrics=byId("metrics"), plot=byId("chart").parentElement;
   metrics.replaceChildren();
-  const period = report.period ? report.period+" hari" : "Periode sesuai Studio";
-  byId("report-status").textContent = "TikTok Studio · "+period;
-  report.summary.forEach((value,i)=>{
-    const item=element(metrics,"button");
-    item.disabled=true;
-    element(item,"span",metricNames[i]);
-    element(item,"strong",value);
+  byId("origins").parentElement.hidden=true;
+  const fallback=report.summary||[];
+  const totals=[fallback[0],null,fallback[1],fallback[2],null];
+  const period=hasRows?shortDate(current[0].date)+" – "+shortDate(current.at(-1).date)
+    :actual?actual+" hari":"Periode sesuai Studio";
+  const partial=hasRows&&current.some(r=>!r.values);
+  byId("report-status").textContent=[local?"TikTok · File lokal":"TikTok Studio",period,partial?"Data parsial":null].filter(Boolean).join(" · ");
+  const select=i=>{
+    selectedMetric=i;
+    [...metrics.children].forEach((item,k)=>item.setAttribute("aria-pressed",String(i===k)));
+    plot.hidden=false;
+    renderChart(current);
+  };
+  metricNames.forEach((name,i)=>{
+    const points=current.filter(r=>Number.isFinite(r.values?.[i]));
+    const sum=items=>items.reduce((s,r)=>s+r.values[i],0);
+    const [display,change]=extra.metrics?.[i]||[];
+    const btn=element(metrics,"button");
+    element(btn,"span",name);
+    element(btn,"strong",points.length?fmt(sum(points)):matching?(display||totals[i]||"—"):"—");
+    let delta=matching?change:null;
+    if(series.length && series.every(r=>Number.isFinite(r.values?.[i]))) {
+      const diff=sum(points)-sum(series.slice(0,days));
+      delta=(diff>0?"+":"")+fmt(diff);
+    }
+    if(delta) element(btn,"small",delta).className=/^[-−]/.test(delta)?"down":/^\+/.test(delta)?"up":"";
+    btn.disabled=!points.length;
+    btn.onclick=()=>select(i);
   });
-  byId("comparison").textContent = (report.period && report.period!==days
-    ? "Studio menampilkan "+period+". " : "")+"Ringkasan saja. Rincian per hari belum tersedia.";
-  byId("chart").parentElement.hidden = true;
-  byId("origins").parentElement.hidden = true;
-  byId("report").hidden = false;
+  plot.hidden=!hasRows;
+  if(hasRows) select(metrics.children[selectedMetric]?.disabled===false?selectedMetric:0);
+  byId("comparison").textContent=hasRows?(metrics.querySelector("small")?"Perubahan dibanding "+days+" hari sebelumnya":""):
+    (actual&&actual!==requested?"Studio menampilkan "+actual+" hari. ":"")+"Ringkasan saja. Rincian per hari belum tersedia.";
+  if(!hasRows && report.preview){
+    byId("studio-preview").src="data:image/png;base64,"+report.preview;
+    byId("studio-preview").hidden=false;
+    byId("comparison").textContent="Pratinjau grafik TikTok Studio · Data harian belum tersedia";
+  }
+  studioInsights(matching?extra:{});
+  byId("report").hidden=false;
 }
 
 function renderReport(data, days) {
@@ -172,7 +251,11 @@ async function loadTraffic(choose=false,login=false){
   login = login === true;
   choose = choose === true;
   byId("import-actions").hidden = !tiktok;
-  metricNames = tiktok ? ["Penayangan","Suka","Komentar"] : youtubeNames;
+  byId("report").classList.toggle("studio",tiktok);
+  byId("studio-preview").hidden=true;
+  byId("studio-preview").removeAttribute("src");
+  byId("studio-insights").hidden=true;
+  metricNames = tiktok ? ["Tayangan video","Kunjungan profil","Suka","Komentar","Dibagikan"] : youtubeNames;
   const id = ++requestId, days = +byId("period").value;
   byId("report").hidden = byId("stats-help").hidden = true;
   byId("report-status").textContent = tiktok?(choose?"Membaca file…":login?"Biarkan Chrome terbuka. Setelah login, Overview akan dibaca otomatis.":"Menyinkronkan TikTok Studio…"):"Mengambil laporan YouTube…";
@@ -185,8 +268,7 @@ async function loadTraffic(choose=false,login=false){
       let report = choose ? await invoke("tiktok_stats",{choose:true}) : await studioReport(login,days);
       if(id!==requestId) return;
       if(!report) return loadTraffic();
-      if(Array.isArray(report.summary)) return renderOverview(report,days);
-      data = {name:choose?"TikTok · File lokal":"TikTok Studio",daily:Object.entries(report).map(([date,values])=>[date,...values])};
+      return renderStudio(report,days,choose);
     } else data = await invoke("channel_stats",{days});
     if(id!==requestId) return;
     if(!data.daily?.length){
