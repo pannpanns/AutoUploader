@@ -4,10 +4,19 @@ mod analytics;
 mod studio;
 
 #[tauri::command]
-async fn studio_sync(handle: tauri::AppHandle, login: bool, days: u32) -> Result<serde_json::Value,String> {
+async fn studio_sync(handle: tauri::AppHandle, login: bool, days: u32, section: String) -> Result<serde_json::Value,String> {
     let root=handle.path().app_local_data_dir().map_err(|_| "Folder aplikasi tidak tersedia.")?;
-    tauri::async_runtime::spawn_blocking(move || studio::sync(root,login,days)).await
+    tauri::async_runtime::spawn_blocking(move || studio::sync(root,login,days,section)).await
         .map_err(|_| "Sinkronisasi TikTok gagal.".to_owned())?
+}
+#[tauri::command]
+fn studio_full(handle:tauri::AppHandle,section:String)->Result<(),String>{
+    studio::full(handle.path().app_local_data_dir().map_err(|_|"Folder aplikasi tidak tersedia.")?,section)
+}
+#[tauri::command]
+fn open_studio_video(id:String)->Result<(),String>{
+    if !(10..=25).contains(&id.len()) || !id.bytes().all(|c|c.is_ascii_digit()){return Err("Video tidak valid.".into())}
+    open::that(format!("https://www.tiktok.com/share/video/{id}")).map_err(|_|"Browser tidak dapat dibuka.".into())
 }
 mod thumbnail;
 
@@ -565,7 +574,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![studio_sync, apply_thumbnail, tiktok_stats, channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
+        .invoke_handler(tauri::generate_handler![studio_full, open_studio_video, studio_sync, apply_thumbnail, tiktok_stats, channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
             connect_google, connect_tiktok, check_update, install_update, open_resource, open_youtube])
         .run(tauri::generate_context!())
         .expect("Lintas Klip tidak dapat dimulai");

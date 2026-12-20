@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="layout.css" />
     <script src="cover.js" defer></script>
     <link rel="stylesheet" href="overview.css" />
+    <script src="sections.js" defer></script>
   </head>
   <body>
     <aside class="rail">
@@ -69,6 +70,12 @@
           <button class="link" id="pick-report">Impor file lokal</button>
         </div>
         </div>
+        <div id="studio-nav" hidden role="group" aria-label="Laporan TikTok">
+          <button data-section="overview" aria-pressed="true">Ringkasan</button>
+          <button data-section="content">Konten</button>
+          <button data-section="viewers">Penonton</button>
+          <button data-section="followers">Pengikut</button>
+        </div>
         <div id="report-message">
         <p id="report-status" role="status"></p>
         <div id="stats-help" hidden><button class="button primary" id="stats-account">Akun YouTube</button> <button class="link" data-resource="analytics">Buka YouTube Analytics API ↗</button></div>
@@ -76,6 +83,7 @@
         <div id="loading-plot" hidden aria-hidden="true">
           <div></div><div></div><div></div>
         </div>
+        <section id="studio-detail" hidden></section>
         <div id="report" hidden>
           <article class="trend">
             <div id="metrics"></div>

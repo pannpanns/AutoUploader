@@ -119,6 +119,20 @@ impl Browser {
                 Some("outside") => continue,
                 _ => {}
             }
+            if script.contains("window.__lkSection") {
+                if result["section"].is_string() && result.to_string().len()<150000 {let mut output=result.clone();
+                    let clip=&result["clip"];
+                    if clip.is_object() && clip["width"].as_f64().is_some_and(|w|w<=3200.0) && clip["height"].as_f64().is_some_and(|h|h<=560.0) {
+                        if let Ok(image)=self.call("Page.captureScreenshot",json!({"format":"png","clip":clip,"captureBeyondViewport":true}),session){
+                            if let Some(png)=image["data"].as_str().filter(|s|s.len()<1_500_000){output["chart"]=json!(png);}
+                        }
+                    }
+                    return Ok(output);}
+                if ready.get_or_insert_with(Instant::now).elapsed().as_secs()>18 {
+                    return Err("Rincian tab belum terbaca. Buka laporan lengkap di TikTok Studio.".into())
+                }
+                continue;
+            }
             let extra=self.call("Runtime.evaluate",json!({"expression":overview_script,"returnByValue":true}),session)?;
             let candidate=&extra["result"]["value"];
             if candidate["metrics"].as_array().is_some_and(|a|a.len()==5) && candidate.to_string().len()<8192 {
@@ -153,11 +167,24 @@ impl Drop for Browser {
     }
 }
 
-pub fn sync(root:PathBuf, login:bool, days:u32) -> Result<Value,String> {
+pub fn full(root:PathBuf,section:String)->Result<(),String>{
+    if !matches!(section.as_str(),"content"|"viewers"|"followers"){return Err("Tab tidak tersedia.".into())}
+    let _guard=LOCK.try_lock().map_err(|_|"Tunggu sinkronisasi selesai.")?;
+    let url=format!("https://www.tiktok.com/tiktokstudio/analytics/{section}");
+    chrome(&root.join("StudioChrome"))?.args(["--new-window",&url]).spawn().map_err(|_|CHROME)?;
+    Ok(())
+}
+
+pub fn sync(root:PathBuf, login:bool, days:u32, section:String) -> Result<Value,String> {
     let _guard=LOCK.try_lock().map_err(|_| "Sinkronisasi TikTok masih berlangsung.")?;
     if !matches!(days,7|28|90) {return Err("Periode tidak tersedia.".into())}
     let dir=root.join("StudioChrome");
     if !login && !dir.join("Default").is_dir() {return Err(LOGIN.into())}
+    if !matches!(section.as_str(),"overview"|"content"|"viewers"|"followers"){return Err("Tab tidak tersedia.".into())}
+    if section!="overview" {
+        let script=include_str!("sections.js").replace("__SECTION__",&section).replace("__DAYS__",&days.to_string());
+        return Browser::start(&dir,login)?.report(URL,&script,login);
+    }
     let script=include_str!("studio.js").replace("__DAYS__", &days.to_string());
     Browser::start(&dir,login)?.report(URL,&script,login)
 }

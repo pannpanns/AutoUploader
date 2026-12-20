@@ -232,14 +232,18 @@ function renderReport(data, days) {
   });
 }
 
-let studioTask=null, studioDays=0;
+let studioTask=null, studioDays=0, section="overview", activeSection="";
 function studioReport(login,days) {
-  if (studioTask && studioDays !== days) return studioTask.then(()=>studioReport(false,days));
+  if (studioTask && (studioDays !== days || section!==activeSection)){
+    const pending=requestId;
+    return studioTask.catch(()=>null).then(()=>pending===requestId?studioReport(login,days):null);
+  }
   if (!studioTask) {
     studioDays=days;
+    activeSection=section;
     byId("studio-login").disabled=true;
     byId("pick-report").disabled=true;
-    studioTask=invoke("studio_sync",{login,days}).finally(()=>{
+    studioTask=invoke("studio_sync",{login,days,section}).finally(()=>{
       studioTask=null;
       byId("studio-login").disabled=false;
       byId("pick-report").disabled=false;
@@ -251,6 +255,10 @@ async function loadTraffic(choose=false,login=false){
   login = login === true;
   choose = choose === true;
   byId("import-actions").hidden = !tiktok;
+  byId("studio-nav").hidden=!tiktok;
+  byId("studio-detail").hidden=true;
+  byId("pick-report").hidden=section!=="overview";
+  byId("studio-login").textContent=section==="overview"?"Buka Studio di Chrome ↗":"Laporan lengkap di Chrome ↗";
   byId("report").classList.toggle("studio",tiktok);
   byId("studio-preview").hidden=true;
   byId("studio-preview").removeAttribute("src");
@@ -258,7 +266,7 @@ async function loadTraffic(choose=false,login=false){
   metricNames = tiktok ? ["Tayangan video","Kunjungan profil","Suka","Komentar","Dibagikan"] : youtubeNames;
   const id = ++requestId, days = +byId("period").value;
   byId("report").hidden = byId("stats-help").hidden = true;
-  byId("report-status").textContent = tiktok?(choose?"Membaca file…":login?"Biarkan Chrome terbuka. Setelah login, Overview akan dibaca otomatis.":"Menyinkronkan TikTok Studio…"):"Mengambil laporan YouTube…";
+  byId("report-status").textContent = tiktok?(choose?"Membaca file…":login?"Biarkan Chrome terbuka. Setelah login, laporan akan dibaca otomatis.":"Menyinkronkan TikTok Studio…"):"Mengambil laporan YouTube…";
   byId("reload-stats").disabled = true;
   byId("loading-plot").hidden = false;
   byId("traffic-page").setAttribute("aria-busy","true");
@@ -268,6 +276,7 @@ async function loadTraffic(choose=false,login=false){
       let report = choose ? await invoke("tiktok_stats",{choose:true}) : await studioReport(login,days);
       if(id!==requestId) return;
       if(!report) return loadTraffic();
+      if(report.section) return renderSection(report);
       return renderStudio(report,days,choose);
     } else data = await invoke("channel_stats",{days});
     if(id!==requestId) return;
@@ -297,7 +306,7 @@ platforms.forEach((button,i)=>button.onclick=()=>{
   platforms.forEach((item,k)=>item.setAttribute("aria-pressed",String(i===k)));
   loadTraffic();
 });
-byId("studio-login").onclick = ()=>loadTraffic(false,true);
+byId("studio-login").onclick = ()=>section==="overview"?loadTraffic(false,true):action("studio_full",{section});
 byId("pick-report").onclick = ()=>loadTraffic(true);
 byId("stats-account").onclick = ()=>openAccount(0);
 byId("period").onchange = byId("reload-stats").onclick = loadTraffic;
