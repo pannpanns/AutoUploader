@@ -45,7 +45,7 @@
       const list=(panel?.innerText||"").split(/\n+/).map(s=>s.trim());
       const pairs=[];
       for(let j=0;j<list.length;j++){
-        const m=list[j].match(/^([^%]{1,48}?)?\s*([\d.,]+)%$/);
+        const m=list[j].match(/^(?:([^%]{1,48}?)\s+)?([\d.,]+)%$/);
         if(!m)continue;
         const label=m[1]?.trim()||list[j-1], pct=Number(m[2].replace(",","."));
         if(!label||pct>100||!Number.isFinite(pct)||/[()%]/.test(label))continue;
@@ -61,7 +61,21 @@
   const videos=[];
   if(section==="content"){
     const seen=new Set();
-    for(const row of all('tr,[role=row],[class*=video-item],[class*=post-item],a[href*="/video/"]')){
+    const rows=all('tr,[role=row],[class*=video-item],[class*=post-item],a[href*="/video/"]');
+    if(!rows.some(r=>r.querySelector("td,img")||r.href)){
+      for(const img of all("main img,[class*=analytics] img,[class*=Analytics] img")){
+        const rect=img.getBoundingClientRect();
+        if(rect.width<36||rect.height<36||rect.width>260)continue;
+        let item=img.parentElement;
+        for(let i=0;item&&i<6;i++,item=item.parentElement){
+          if(item.querySelectorAll("img").length>1)break;
+          if(item.innerText.trim().length>4 && /\d/.test(item.innerText) && item.innerText.split("\n").length>=2){
+            rows.push(item);break;
+          }
+        }
+      }
+    }
+    for(const row of rows){
       const box=row.closest('tr,[role=row]')||row;
       const parts=box.innerText.split(/[\n\t]+/).map(x=>x.trim()).filter(Boolean);
       const link=box.querySelector('a[href*="/video/"]')||row;
