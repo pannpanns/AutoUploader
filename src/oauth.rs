@@ -120,7 +120,7 @@ pub fn connect(provider: Provider) -> Result<Grant, String> {
     let state = random()?;
     let digest = Sha256::digest(verifier.as_bytes());
     let (authorization, key_name, id, scope, challenge) = match &provider {
-        Provider::YouTube { id, .. } => ("https://accounts.google.com/o/oauth2/v2/auth", "client_id", id, "https://www.googleapis.com/auth/youtube.upload", URL_SAFE_NO_PAD.encode(digest)),
+        Provider::YouTube { id, .. } => ("https://accounts.google.com/o/oauth2/v2/auth", "client_id", id, "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly", URL_SAFE_NO_PAD.encode(digest)),
         Provider::TikTok { key, .. } => ("https://www.tiktok.com/v2/auth/authorize/", "client_key", key, "user.info.basic,video.upload", format!("{digest:x}")),
     };
     let mut url = Url::parse(authorization).expect("constant authorization URL");
@@ -145,7 +145,7 @@ pub fn connect(provider: Provider) -> Result<Grant, String> {
     let token: Grant = response.json().map_err(|_| "Platform tidak mengembalikan access token.")?;
     if token.access_token.is_empty() { return Err("Access token kosong.".into()); }
     if let Some(granted) = &token.scope {
-        let expected = scope.rsplit(',').next().unwrap_or(scope);
+        let expected = scope.rsplit(',').next().unwrap_or(scope).split_whitespace().next().unwrap_or(scope);
         if !granted.split([',', ' ']).any(|s| s == expected) { return Err("Izin unggah tidak diberikan.".into()); }
     }
     if let Provider::YouTube { id, secret } = provider {

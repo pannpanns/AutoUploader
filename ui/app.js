@@ -10,7 +10,7 @@ let initial = true;
 let running = false;
 
 function navigate(page) {
-  for (const name of ["upload", "accounts", "updates"]) {
+  for (const name of ["upload", "traffic", "accounts", "updates"]) {
     byId(name + "-page").hidden = page !== name;
   }
   for (const button of document.querySelectorAll("[data-page]")) {
@@ -21,6 +21,7 @@ function navigate(page) {
   if (page !== "upload" && byId("preview-video").hasAttribute("src"))
     byId("preview-video").pause();
   window.scrollTo(0, 0);
+  if (page === "traffic") loadTraffic();
 }
 
 function chooseAccount(index) {

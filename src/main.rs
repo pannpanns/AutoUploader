@@ -1,6 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod analytics;
 mod oauth;
+
+#[tauri::command]
+async fn channel_stats(app: Managed<'_, Shared>, days: u32) -> Result<serde_json::Value, String> {
+    let token = {
+        let s = app.lock().unwrap();
+        if !s.connected(0) { return Err("Hubungkan akun YouTube untuk melihat trafik.".into()); }
+        s.tokens[0].clone()
+    };
+    tauri::async_runtime::spawn_blocking(move || analytics::load(token, days)).await
+        .map_err(|_| "Gagal memuat statistik.".to_string())?
+}
 mod updater;
 mod upload;
 
@@ -467,6 +479,7 @@ fn install_update(app: Managed<'_, Shared>, handle: tauri::AppHandle) -> Result<
 fn open_resource(name: String) -> Result<(), String> {
     let url = match name.as_str() {
         "google" => "https://console.cloud.google.com/apis/library/youtube.googleapis.com",
+        "analytics" => "https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com",
         "google-clients" => "https://console.cloud.google.com/auth/clients",
         "tiktok" => "https://developers.tiktok.com/apps/",
         "broker" => "https://github.com/pannpanns/AutoUploader#hubungkan-tiktok",
@@ -506,7 +519,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
+        .invoke_handler(tauri::generate_handler![channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
             connect_google, connect_tiktok, check_update, install_update, open_resource, open_youtube])
         .run(tauri::generate_context!())
         .expect("Lintas Klip tidak dapat dimulai");

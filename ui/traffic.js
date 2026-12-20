@@ -1,0 +1,154 @@
+"use strict";
+
+const metricNames = ["Penayangan", "Jam tonton", "Subscriber bersih"];
+const sourceNames = {
+  SHORTS: "Feed Shorts", YT_SEARCH: "Penelusuran YouTube", RELATED_VIDEO: "Video yang disarankan",
+  SUBSCRIBER: "Fitur jelajah", EXT_URL: "Eksternal", YT_CHANNEL: "Halaman channel",
+  PLAYLIST: "Playlist", NO_LINK_OTHER: "Langsung atau tidak diketahui", YT_OTHER_PAGE: "Halaman YouTube lain",
+  NOTIFICATION: "Notifikasi", END_SCREEN: "Layar akhir", ADVERTISING: "Iklan", HASHTAGS: "Hashtag"
+};
+const numberID = new Intl.NumberFormat("id-ID",{maximumFractionDigits:2});
+const shortDate = date => new Date(date).toLocaleDateString("id-ID",{day:"numeric",month:"short",timeZone:"UTC"});
+const fmt = n => numberID.format(n);
+const motion = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let requestId = 0, selectedMetric = 0;
+
+function periods(rows, days) {
+  const map = new Map(rows.map(([date, views, minutes, gain, loss]) =>
+    [date,[views,minutes/60,gain-loss]]));
+  const end = Date.parse([...map.keys()].sort().pop());
+  return Array.from({length:days*2}, (_,i)=>{
+    const date = new Date(end-(days*2-1-i)*86400000).toISOString().slice(0,10);
+    return {date, values:map.get(date)};
+  });
+}
+
+function element(parent, tag, label) {
+  const el = document.createElement(tag);
+  if (label !== undefined) el.textContent = label;
+  parent.append(el);
+  return el;
+}
+
+function renderChart(series) {
+  const svg = byId("chart"), slider = byId("scrub"), dates = byId("dates");
+  const values = series.map(row=>row.values?.[selectedMetric]);
+  const known = values.filter(Number.isFinite);
+  const low = Math.min(0,...known), high = Math.max(0,...known);
+  const x = i => 800*i/(series.length-1);
+  const y = v => 180-170*(v-low)/(high-low || 1);
+  svg.replaceChildren();
+  function shape(tag,attrs) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg",tag);
+    for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+    svg.append(node);
+    return node;
+  }
+  for (const h of [10,52.5,95,137.5,180,y(0)])
+    shape("path",{d:"M0 "+h+" H800",stroke:h===y(0)?"#b6c5ca":"#e9edf1"});
+  let line = "";
+  values.forEach((v,i)=>{
+    if (v == null) return;
+    line += (values[i-1]==null?"M":"L")+x(i)+" "+y(v);
+    if(values[i-1]==null && values[i+1]==null)
+      shape("circle",{cx:x(i),cy:y(v),r:3,fill:"currentColor"});
+  });
+  shape("path",{d:line,fill:"none",stroke:"currentColor","stroke-width":3,
+    "stroke-linejoin":"round",pathLength:1,class:"trace"});
+  const guide = shape("path",{stroke:"#667687","stroke-dasharray":"4 4"});
+  const dot = shape("circle",{r:6,stroke:"white","stroke-width":3,fill:"currentColor"});
+  dates.replaceChildren();
+  for(let j=0;j<5;j++) element(dates,"span",shortDate(series[Math.round((series.length-1)*j/4)].date));
+  function focusDay(i) {
+    slider.value = i;
+    guide.setAttribute("d","M"+x(i)+" 0 V185");
+    dot.setAttribute("cx",x(i));
+    dot.setAttribute("cy",y(values[i]??0));
+    dot.setAttribute("visibility",values[i]==null?"hidden":"visible");
+    const label = shortDate(series[i].date)+"  ·  "+(values[i]==null?"Belum ada data":fmt(values[i])+" "+metricNames[selectedMetric].toLowerCase());
+    byId("reading").textContent = label;
+    slider.setAttribute("aria-valuetext",label);
+  }
+  slider.max = series.length-1;
+  slider.oninput = ()=>focusDay(+slider.value);
+  slider.onpointermove = e=>{
+    if(e.buttons) return;
+    const rect = slider.getBoundingClientRect();
+    focusDay(Math.round(Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width))*slider.max));
+  };
+  focusDay(values.lastIndexOf(Math.max(...known)));
+}
+
+function renderReport(data, days) {
+  const rows = periods(data.daily,days), current = rows.slice(days);
+  const metrics = byId("metrics"), sources = byId("origins");
+  metrics.replaceChildren();
+  sources.replaceChildren();
+  byId("report-status").textContent = [data.name,data.total!=null?fmt(data.total)+" subscriber":null,
+    shortDate(current[0].date)+" – "+shortDate(current.at(-1).date)+" "+current.at(-1).date.slice(0,4),
+    current.some(r=>!r.values)?"Data parsial":null].filter(Boolean).join("  ·  ");
+  function selectMetric(i) {
+    selectedMetric = i;
+    [...metrics.children].forEach((btn,k)=>btn.setAttribute("aria-pressed",String(i===k)));
+    renderChart(current);
+  }
+  metricNames.forEach((name,i)=>{
+    const sum = list => list.reduce((n,row)=>n+(row.values?.[i]??0),0);
+    const total = sum(current), diff = total-sum(rows.slice(0,days));
+    const btn = element(metrics,"button");
+    element(btn,"span",name);
+    const amount = element(btn,"strong",fmt(total));
+    if(motion()){
+      const start = performance.now();
+      requestAnimationFrame(function count(now){
+        const p = Math.min(1,Math.max(0,(now-start)/620));
+        const value = total*(1-(1-p)**3);
+        amount.textContent = fmt(i===1?value:Math.round(value));
+        if(p<1 && amount.isConnected) requestAnimationFrame(count);
+      });
+    }
+    const complete = rows.every(r=>r.values);
+    const delta = element(btn,"small",complete?(diff>0?"+":"")+fmt(diff)+" vs "+days+" hari lalu":"Perbandingan belum lengkap");
+    if(complete) delta.className = diff>0?"up":diff<0?"down":"";
+    btn.onclick = ()=>selectMetric(i);
+  });
+  selectMetric(selectedMetric);
+  const list = data.sources || [];
+  const total = list.reduce((n,row)=>n+row[1],0);
+  if(!total) element(sources,"p","Rincian sumber belum tersedia.");
+  list.sort((a,b)=>b[1]-a[1]).slice(0,5).forEach(([key,count],i)=>{
+    if(!total) return;
+    const row = element(sources,"div");
+    element(row,"span",sourceNames[key] || key.replaceAll("_"," "));
+    const track = element(row,"div"), bar = element(track,"div");
+    bar.style.width = count/total*100+"%";
+    bar.style.animationDelay = i*75+"ms";
+    element(row,"b",fmt(count));
+    element(row,"span",fmt(count/total*100)+"%");
+  });
+}
+
+async function loadTraffic(){
+  const id = ++requestId, days = +byId("period").value;
+  byId("report").hidden = byId("stats-help").hidden = true;
+  byId("report-status").textContent = "Mengambil laporan YouTube…";
+  byId("reload-stats").disabled = true;
+  try {
+    const data = await invoke("channel_stats",{days});
+    if(id!==requestId) return;
+    if(!data.daily?.length){
+      byId("report-status").textContent = data.name+" · Belum ada laporan harian.";
+      return;
+    }
+    renderReport(data,days);
+    byId("report").hidden = false;
+  } catch(error){
+    if(id!==requestId) return;
+    byId("report-status").textContent = String(error);
+    byId("stats-help").hidden = false;
+  } finally {
+    if(id===requestId) byId("reload-stats").disabled = false;
+  }
+}
+byId("stats-account").onclick = ()=>openAccount(0);
+byId("period").onchange = byId("reload-stats").onclick = loadTraffic;
