@@ -92,6 +92,10 @@ function renderReport(data, days) {
     [...metrics.children].forEach((btn,k)=>btn.setAttribute("aria-pressed",String(i===k)));
     renderChart(current);
   }
+  const complete = rows.every(r=>r.values);
+  byId("comparison").textContent = complete
+    ? "Perubahan dibanding "+days+" hari sebelumnya"
+    : "Data periode pembanding belum lengkap.";
   metricNames.forEach((name,i)=>{
     const sum = list => list.reduce((n,row)=>n+(row.values?.[i]??0),0);
     const total = sum(current), diff = total-sum(rows.slice(0,days));
@@ -107,8 +111,7 @@ function renderReport(data, days) {
         if(p<1 && amount.isConnected) requestAnimationFrame(count);
       });
     }
-    const complete = rows.every(r=>r.values);
-    const delta = element(btn,"small",complete?(diff>0?"+":"")+fmt(diff)+" vs "+days+" hari lalu":"Perbandingan belum lengkap");
+    const delta = element(btn,"small",complete?(diff>0?"↑ +":diff<0?"↓ ":"")+fmt(diff):"—");
     if(complete) delta.className = diff>0?"up":diff<0?"down":"";
     btn.onclick = ()=>selectMetric(i);
   });
@@ -133,6 +136,8 @@ async function loadTraffic(){
   byId("report").hidden = byId("stats-help").hidden = true;
   byId("report-status").textContent = "Mengambil laporan YouTube…";
   byId("reload-stats").disabled = true;
+  byId("loading-plot").hidden = false;
+  byId("traffic-page").setAttribute("aria-busy","true");
   try {
     const data = await invoke("channel_stats",{days});
     if(id!==requestId) return;
@@ -147,7 +152,11 @@ async function loadTraffic(){
     byId("report-status").textContent = String(error);
     byId("stats-help").hidden = false;
   } finally {
-    if(id===requestId) byId("reload-stats").disabled = false;
+    if(id===requestId) {
+      byId("reload-stats").disabled = false;
+      byId("loading-plot").hidden = true;
+      byId("traffic-page").setAttribute("aria-busy","false");
+    }
   }
 }
 byId("stats-account").onclick = ()=>openAccount(0);

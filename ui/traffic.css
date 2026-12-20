@@ -1,11 +1,29 @@
 .traffic-head {display:flex;align-items:center;gap:10px}
 .traffic-head h1 {margin-right:auto}
 .traffic-head select {width:auto;min-height:40px;padding:6px 12px}
-#reload-stats {font-size:21px;padding:0 13px}
-#report-status {margin:12px 0 24px;color:var(--muted)}
+#reload-stats {display:grid;place-items:center;width:42px;height:42px;padding:0;flex:none}
+.traffic-head select {height:42px}
+.traffic-head h1 {font-size:clamp(27px,3vw,38px);letter-spacing:-.035em}
+#report-message {margin:14px 0 26px}
+#report-message:has(#stats-help:not([hidden])) {
+  margin-top:28px;padding:26px 28px;background:white;border:1px solid var(--rule);border-radius:16px
+}
+#stats-help,.api-links {display:flex;align-items:center;flex-wrap:wrap;gap:14px 24px;margin-top:20px}
+.api-links {margin-top:8px;gap:8px 24px}
+.guide li+li {margin-top:16px}
+.guide ol {padding-block:22px;line-height:1.7}
+.guide-actions {padding:0 24px 24px;gap:14px}
+#loading-plot {display:grid;grid-template-columns:repeat(3,1fr);background:white;border:1px solid var(--rule);border-radius:16px;overflow:hidden}
+#loading-plot div {padding:26px}
+#loading-plot div+div {border-left:1px solid var(--rule)}
+#loading-plot div:before,#loading-plot div:after {content:"";display:block;width:70%;height:12px;border-radius:5px;background:#edf1f5}
+#loading-plot div:after {width:48%;height:30px;margin-top:18px}
+#loading-plot:after {content:"";grid-column:1/-1;margin:18px 28px 32px;height:clamp(145px,23vh,240px);background:repeating-linear-gradient(#edf1f5 0 1px,transparent 1px 25%)}
+
+#report-status {line-height:1.65;max-width:76ch;overflow-wrap:anywhere;color:var(--muted)}
 .trend,.origins {background:white;border:1px solid var(--rule);border-radius:16px;overflow:hidden}
-#metrics {display:grid;grid-template-columns:repeat(3,1fr)}
-#metrics button {position:relative;display:grid;text-align:left;gap:6px;padding:18px 24px;background:white;border:0;border-bottom:1px solid var(--rule);color:var(--muted);transition:background .2s}
+#metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#metrics button {position:relative;display:grid;text-align:left;align-content:start;gap:10px;padding:22px 26px 24px;line-height:1.4;overflow-wrap:anywhere;background:white;border:0;border-bottom:1px solid var(--rule);color:var(--muted);transition:background .2s}
 #metrics button+button {border-left:1px solid var(--rule)}
 #metrics button:hover {background:#f5f8f8}
 #metrics button[aria-pressed=true] {background:#ecf7f2;color:var(--accent)}
@@ -13,27 +31,40 @@
 #metrics button[aria-pressed=true]:after {transform:scaleX(1)}
 #metrics strong {font-size:clamp(21px,2.45vw,34px);letter-spacing:-.04em;color:var(--ink);font-weight:650}
 #report {font-variant-numeric:tabular-nums}
-#metrics small {color:var(--muted)}
+#metrics small {font-size:13px;line-height:1.55;color:var(--muted)}
+#comparison {margin:14px 26px 0;color:var(--muted);font-size:13px;line-height:1.5}
 #metrics .up {color:var(--accent)}
 #metrics .down {color:#a43e39}
-.plot {margin:18px 26px;position:relative;color:var(--accent)}
-#reading {font-weight:600;display:block;height:30px}
+.plot {margin:24px 28px;position:relative;color:var(--accent)}
+#reading {font-weight:600;display:block;height:38px}
 #chart,#scrub {display:block;width:100%;height:clamp(145px,23vh,240px);overflow:visible}
-#scrub {position:absolute;top:30px;left:0;cursor:crosshair;margin:0;opacity:0}
+#scrub {position:absolute;top:38px;left:0;cursor:crosshair;margin:0;opacity:0}
 .plot:has(:focus-visible) {outline:2px solid #6478ee;outline-offset:5px}
-#dates {display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
-.origins {margin-top:18px;padding:18px 24px}
-#origins {display:grid;gap:12px;margin-top:16px;font-size:14px}
+#dates {margin-top:10px;display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+.origins {margin-top:24px;padding:24px 28px 28px}
+#origins {display:grid;gap:18px;margin-top:22px;line-height:1.5;overflow-wrap:anywhere;font-size:14px}
 #origins>div {display:grid;grid-template-columns:minmax(130px,1fr) 2fr minmax(60px,auto) 65px;gap:12px;align-items:center}
 #origins>div>div {background:#eff2f6;border-radius:6px}
 #origins>div>div>div {height:8px;background:#288567;border-radius:6px;transform-origin:left}
 #origins b,#origins span:last-child {text-align:right}
 #origins span:last-child {color:var(--muted)}
-@media(max-width:960px){#metrics button {padding:14px 10px;font-size:13px}.origins {padding:16px}}
+@media(max-width:1050px){
+  #metrics button {padding:18px 16px 20px;font-size:14px;gap:8px}
+  #metrics small {font-size:12px}
+  .plot {margin:20px}
+  #comparison {margin-inline:16px}
+  .origins {padding:20px}
+  #origins>div {grid-template-columns:1fr auto 64px;gap:8px 18px}
+  #origins>div>div {grid-row:2;grid-column:1/-1}
+  .brand {font-size:16px;gap:8px;padding-inline:4px}
+  .rail .nav {padding-inline:8px;gap:9px;font-size:14px}
+}
 @media(prefers-reduced-motion:no-preference){
   .trace {stroke-dasharray:1;animation:drawLine .85s ease-out both}
   #origins>div>div>div {animation:expandBar .65s cubic-bezier(.2,.85,.3,1) both}
-  #reload-stats:disabled {animation:turn 1.2s linear infinite}
+  #reload-stats:disabled svg {animation:turn 1s linear infinite}
+  #loading-plot div:before,#loading-plot div:after {background:linear-gradient(100deg,#edf1f5 35%,#f8fafb 50%,#edf1f5 65%);background-size:250% 100%;animation:sweep 1.6s linear infinite}
+  @keyframes sweep {from{background-position:100% 0}to{background-position:0 0}}
   main>section:not([hidden]) {animation:enterPanel .38s cubic-bezier(.2,.8,.2,1)}
   .nav svg path {transform-origin:center bottom;transition:transform .35s}
   .nav:hover svg path {transform:scaleY(.65)}
