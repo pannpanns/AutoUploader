@@ -54,6 +54,10 @@ function renderSection(data){
       element(cell,"dd",value);
     }
   }
+  if(data.limited){
+    element(root,"p","TikTok membuka demografi dan waktu aktif setelah 100 pengikut.");
+    return;
+  }
   const panels=element(root,"div");
   panels.className="audience";
   for(const [label,rows] of data.groups){

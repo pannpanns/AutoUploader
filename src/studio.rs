@@ -98,7 +98,7 @@ impl Browser {
         let mut overview=Value::Null;
         let overview_script=include_str!("overview.js");
         while start.elapsed()<Duration::from_secs(if visible {300} else {40}) {
-            sleep(Duration::from_millis(700));
+            sleep(Duration::from_millis(320));
             for item in std::fs::read_dir(out.path()).map_err(|_| CHROME)?.flatten() {
                 let path=item.path();
                 let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_lowercase();
@@ -175,18 +175,23 @@ pub fn full(root:PathBuf,section:String)->Result<(),String>{
     Ok(())
 }
 
+fn wrap(script:String,days:u32)->String{
+    let range=include_str!("period.js").replace("__DAYS__",&days.to_string());
+    format!("({range}) || ({script})")
+}
 pub fn sync(root:PathBuf, login:bool, days:u32, section:String) -> Result<Value,String> {
     let _guard=LOCK.try_lock().map_err(|_| "Sinkronisasi TikTok masih berlangsung.")?;
-    if !matches!(days,7|28|90) {return Err("Periode tidak tersedia.".into())}
+    if !matches!(days,7|28|60|365) {return Err("Periode tidak tersedia.".into())}
     let dir=root.join("StudioChrome");
     if !login && !dir.join("Default").is_dir() {return Err(LOGIN.into())}
     if !matches!(section.as_str(),"overview"|"content"|"viewers"|"followers"){return Err("Tab tidak tersedia.".into())}
     if section!="overview" {
         let script=include_str!("sections.js").replace("__SECTION__",&section).replace("__DAYS__",&days.to_string());
-        return Browser::start(&dir,login)?.report(URL,&script,login);
+        let url=format!("https://www.tiktok.com/tiktokstudio/analytics/{section}");
+        return Browser::start(&dir,login)?.report(&url,&wrap(script,days),login);
     }
     let script=include_str!("studio.js").replace("__DAYS__", &days.to_string());
-    Browser::start(&dir,login)?.report(URL,&script,login)
+    Browser::start(&dir,login)?.report(URL,&wrap(script,days),login)
 }
 
 #[cfg(all(test,target_os="windows"))]

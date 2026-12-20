@@ -232,6 +232,9 @@ function renderReport(data, days) {
   });
 }
 
+const studioCache=new Map();
+let cacheEpoch=0;
+function clearStudioCache(){studioCache.clear();cacheEpoch++}
 let studioTask=null, studioDays=0, section="overview", activeSection="";
 function studioReport(login,days) {
   if (studioTask && (studioDays !== days || section!==activeSection)){
@@ -243,7 +246,11 @@ function studioReport(login,days) {
     activeSection=section;
     byId("studio-login").disabled=true;
     byId("pick-report").disabled=true;
-    studioTask=invoke("studio_sync",{login,days,section}).finally(()=>{
+    const key=section+":"+days, epoch=cacheEpoch;
+    studioTask=invoke("studio_sync",{login,days,section}).then(data=>{
+      if(data&&epoch===cacheEpoch) studioCache.set(key,{data,time:Date.now()});
+      return data;
+    }).finally(()=>{
       studioTask=null;
       byId("studio-login").disabled=false;
       byId("pick-report").disabled=false;
@@ -252,7 +259,17 @@ function studioReport(login,days) {
   return studioTask;
 }
 async function loadTraffic(choose=false,login=false){
+  const force=choose?.type==="click";
   login = login === true;
+  if(login)clearStudioCache();
+  const picker=byId("period");
+  if(picker.options.length===3&&tiktok){
+    picker.options[2].value="60";picker.options[2].text="60 hari";
+    picker.add(new Option("365 hari","365"));
+  }else if(!tiktok&&picker.options.length===4){
+    if(picker.selectedIndex===3)picker.value="28";
+    picker.remove(3);picker.options[2].value="90";picker.options[2].text="90 hari";
+  }
   choose = choose === true;
   byId("import-actions").hidden = !tiktok;
   byId("studio-nav").hidden=!tiktok;
@@ -273,11 +290,15 @@ async function loadTraffic(choose=false,login=false){
   try {
     let data;
     if (tiktok) {
-      let report = choose ? await invoke("tiktok_stats",{choose:true}) : await studioReport(login,days);
+      const saved=studioCache.get(section+":"+days);
+      const cached=!force&&!login&&!choose&&saved&&Date.now()-saved.time<600000;
+      let report = cached?saved.data:choose ? await invoke("tiktok_stats",{choose:true}) : await studioReport(login,days);
       if(id!==requestId) return;
       if(!report) return loadTraffic();
-      if(report.section) return renderSection(report);
-      return renderStudio(report,days,choose);
+      if(report.section)renderSection(report);
+      else renderStudio(report,days,choose);
+      if(cached)byId("report-status").textContent+=" · "+new Date(saved.time).toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"});
+      return;
     } else data = await invoke("channel_stats",{days});
     if(id!==requestId) return;
     if(!data.daily?.length){
@@ -306,7 +327,7 @@ platforms.forEach((button,i)=>button.onclick=()=>{
   platforms.forEach((item,k)=>item.setAttribute("aria-pressed",String(i===k)));
   loadTraffic();
 });
-byId("studio-login").onclick = ()=>section==="overview"?loadTraffic(false,true):action("studio_full",{section});
+byId("studio-login").onclick = ()=>{clearStudioCache();return section==="overview"?loadTraffic(false,true):action("studio_full",{section})};
 byId("pick-report").onclick = ()=>loadTraffic(true);
 byId("stats-account").onclick = ()=>openAccount(0);
 byId("period").onchange = byId("reload-stats").onclick = loadTraffic;

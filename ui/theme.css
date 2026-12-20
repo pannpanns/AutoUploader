@@ -1,0 +1,23 @@
+#theme{margin-top:auto;margin-bottom:12px}
+.rail-footer{margin-top:0}
+.traffic-head #period{appearance:none;min-width:122px;padding:8px 40px 8px 15px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:right 19px center,right 14px center;background-size:5px 5px;background-repeat:no-repeat}
+.dark{color-scheme:dark;--paper:#10151f;--white:#1b2331;--ink:#eef3fb;--muted:#b3c0d3;--rule:#344154;--rail:#0b101a;--accent:#65dbb3;--accent-dark:#17634d;--rail-text:#bbc9da}
+.dark :is(.trend,.origins,.guide,.platform,.secondary,.file-zone,.tabs button[aria-pressed=true],#studio-detail article,#studio-detail>dl,#studio-insights article,#metrics button,#day-tip,#loading-plot,#report-message:has(#stats-help:not([hidden])),#studio-login,#notice){background-color:var(--white);color:var(--ink);border-color:var(--rule)}
+.dark :is(.fields input,select,textarea,#studio-detail input,.tabs,.file-zone:hover,.platform:not([data-selected]),.file-symbol){background-color:#111a28;color:var(--ink);border-color:var(--rule)}
+.dark :is(.guide ol,.platform-body,.guide-actions,.actions,.studio-info,#metrics button+button,#studio-insights h2,#studio-queries li,#studio-detail section,#studio-nav){border-color:var(--rule)}
+.dark .primary:enabled{background:#176c54;color:white}
+.dark .primary:enabled:hover{background:#158269}
+.dark .primary:disabled{background:#323e52;color:#b3c1d5}
+.dark :is(.link,code,.field-hint,#studio-nav button[aria-pressed=true],#metrics button[aria-pressed=true] strong,.studio #reading){color:#90c4ff}
+.dark .studio{--blue:#78b8ff;--accent:#78b8ff}
+.dark #metrics button[aria-pressed=true],.dark #metrics button:enabled:hover,.dark .secondary:hover,.dark #studio-login:hover{background:#23354c;color:var(--ink)}
+.dark #metrics small.up{color:#69e0af}
+.dark #metrics small.down{color:#ff9997}
+.dark #chart path[stroke="#e9edf1"]{stroke:#354154}
+.dark #studio-sources>div>div,.dark #origins>div>div,.dark .meter,.dark #loading-plot div:before,.dark #loading-plot div:after{background:#344154}
+.dark #loading-plot:after{background:repeating-linear-gradient(#344154 0 1px,transparent 1px 25%)}
+.dark #theme{color:#f7d586}
+.dark .target-choice input:checked+span{background:#176c54;border-color:#65dbb3}
+.dark .file-zone[data-filled]{background:#1b2331}
+.dark .preview-fallback .button{color:var(--ink)}
+.dark #studio-nav button[aria-pressed=true]{border-color:#90c4ff}

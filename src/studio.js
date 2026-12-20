@@ -14,27 +14,16 @@
   if (Date.now()-state.at<900) return "wait";
   const click = (el,phase) => {state.phase=phase;state.at=Date.now();el.click();return "clicked"};
   const controls = 'button,[role=button],a[download]';
-  const range = find(document,controls+', [role=combobox], [class*=date-picker]',/^(last |terakhir )?(7|28|30|60|90) (days|hari)( terakhir)?$/i);
-  const wanted = __DAYS__;
-  if (!state.phase && range && !range.innerText.includes(String(wanted))) return click(range,1);
-  if (state.phase===1) {
-    const options = [...document.querySelectorAll('[role=option],li,[role=menuitem],button,div,span')].filter(el =>
-      visible(el) && el.children.length<=1 && /^(last )?(7|28|30|60|90) (days|hari)( terakhir)?$/i.test(el.innerText?.trim()));
-    const best = [wanted,90,60,30,28,7].map(n=>options.find(e=>e.innerText.includes(String(n)))).find(Boolean);
-    if (best) return click(best,2);
-    if (Date.now()-state.at<2500) return "wait";
-    document.body.click();state.phase=2;
-  }
   // Only visible overview labels. Never return page contents or account details.
   const text = document.body?.innerText || "";
   const read = label => text.match(new RegExp("(?:^|\\s)(?:"+label+")\\s+([0-9][0-9.,]*(?:\\s?(?:K|M|B|rb|jt))?)(?=\\s|$)","i"))?.[1];
   const summary = [read("video views|post views|tayangan video|penayangan video"),
     read("likes|suka"),read("comments|komentar")];
   if (summary.every(Boolean) && state.phase!==1) {
-    const period = Number(text.match(/(?:last\s+)?(7|28|30|60|90)\s+(?:days|hari)(?: terakhir)?\b/i)?.[1]) || null;
+    const period = Number(text.match(/(?:last\s+)?(7|28|30|60|90|365)\s+(?:days|hari)(?: terakhir)?\b/i)?.[1]) || null;
     const key = JSON.stringify([summary,period]);
     if (state.key!==key) {state.key=key;state.since=Date.now();}
-    if (Date.now()-state.since > (state.phase>=3?14000:5500)) return {summary,period};
+    if (Date.now()-state.since > (state.phase>=3?6500:2200)) return {summary,period};
   }
   const exportLabel = /^(download data|export data|export|download|unduh data|unduh|ekspor data|ekspor)$/i;
   const dialog = [...document.querySelectorAll('[role=dialog], [class*=modal], [class*=Modal]')].find(el =>

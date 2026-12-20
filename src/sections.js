@@ -15,17 +15,7 @@
     if(!state.clicked || Date.now()-state.clicked<2000)return "wait";
     if(!({content:/top posts|post title|top content|postingan teratas/i,viewers:/total viewers|new viewers|total penonton/i,followers:/net followers|pengikut bersih|total followers/i})[section].test(text))return "wait";
   }
-  const period=Number(text.match(/(?:last )?(7|28|30|60|90) (?:days|hari)\b/i)?.[1])||null;
-  if(period && period!==__DAYS__ && !state.range){
-    const range=all('button,[role=combobox],div,span').find(e=>/^(last )?(7|28|30|60|90) (days|hari)( terakhir)?$/i.test(e.innerText.trim()));
-    if(range){state.range=true;range.click();return "wait";}
-  }
-  if(state.range&&!state.done){
-    state.done=true;
-    const choice=all('li,button,[role=option],div,span').find(e=>new RegExp("^(last )?__DAYS__ (days|hari)( terakhir)?$","i").test(e.innerText.trim()));
-    if(choice)choice.click();else document.body.click();
-    return "wait";
-  }
+  const period=window.__lkPeriod||Number(text.match(/(?:last )?(7|28|30|60|90|365) (?:days|hari)\b/i)?.[1])||null;
   const lines=text.split(/\n+/).map(x=>x.trim()).filter(Boolean);
   const metrics=[];
   const keys=section==="followers"?[["Total pengikut","total followers|total pengikut"],["Pengikut bersih","net followers|pengikut bersih"],["Pengikut baru","new followers|pengikut baru"],["Berhenti mengikuti","lost followers|unfollows|berhenti mengikuti"]]:
@@ -36,27 +26,17 @@
   }
   const groups=[];
   for(const [title,pattern] of [["Gender",/^(gender|jenis kelamin)$/i],["Usia",/^(age|usia|age range)$/i],["Lokasi",/^(locations?|countries|top territories|lokasi|negara|wilayah)$/i]]){
-    const control=all('button,[role=tab],span,div').find(e=>pattern.test(e.innerText.trim()));
-    if(!control||section==="content")continue;
-    if(!state[title]){state[title]=true;control.click();state.pending=title;return "wait";}
-    if(state.pending===title){
-      let panel=control.parentElement;
-      for(let i=0;i<6&&panel&&!panel.innerText.includes("%");i++)panel=panel.parentElement;
-      const list=(panel?.innerText||"").split(/\n+/).map(s=>s.trim());
-      const pairs=[];
-      for(let j=0;j<list.length;j++){
-        const m=list[j].match(/^(?:([^%]{1,48}?)\s+)?([\d.,]+)%$/);
-        if(!m)continue;
-        const label=m[1]?.trim()||list[j-1], pct=Number(m[2].replace(",","."));
-        if(!label||pct>100||!Number.isFinite(pct)||/[()%]/.test(label))continue;
-        if(title==="Gender"&&!/^(male|female|other|unknown|pria|wanita|perempuan|laki-laki|lainnya)$/i.test(label))continue;
-        if(title==="Usia"&&!/^\d{2}\s*[-–+]/.test(label))continue;
-        if(title==="Lokasi"&&!/^[\p{L} .'-]+$/u.test(label))continue;
-        pairs.push([label,pct]);
-      }
-      state[title]=pairs.slice(0,10);state.pending=null;
+    const at=lines.findIndex(x=>pattern.test(x));
+    if(at<0)continue;
+    const pairs=[];
+    for(let i=at+1;i<lines.length&&i<at+25;i++){
+      if(/^(gender|age|locations?|most active times|usia|lokasi|jenis kelamin)$/i.test(lines[i]))break;
+      const match=lines[i].match(/^(?:(.+?)\s+)?([\d.,]+)%$/);
+      if(!match)continue;
+      const label=match[1]||lines[i-1],pct=Number(match[2].replace(",","."));
+      if(label.length<48&&!/[%()]/.test(label)&&pct>=0&&pct<=100)pairs.push([label,pct]);
     }
-    if(state[title].length)groups.push([title,state[title]]);
+    if(pairs.length)groups.push([title,pairs]);
   }
   const videos=[];
   if(section==="content"){
@@ -81,7 +61,10 @@
       const link=box.querySelector('a[href*="/video/"]')||row;
       const id=link.href?.match(/\/video\/(\d{10,25})/)?.[1];
       if(!parts.length||(!id&&!box.querySelector("img")&&!box.querySelector("td")))continue;
-      const title=parts.find(x=>!/^#?\d+([.,]\d+)*[KMB]?$/.test(x)&&x.length>2)||"Video";
+      let title=parts.find(x=>!/^#?\d+([.,]\d+)*[KMB]?$/.test(x)&&x.length>2)||"Video";
+      const post=box.querySelectorAll("td,[role=cell]")[1]?.innerText?.trim();
+      if(post && /^\d{1,2}:\d{2}/.test(post))title=post;
+      title=title.replace(/^(?:\d+:)?\d+:\d+\s*/,"").trim()||parts.find(p=>p.length>8)||"Video "+(videos.length+1);
       if(seen.has(id||title))continue;
       seen.add(id||title);
       const cells=[...box.querySelectorAll("td,[role=cell]")];
@@ -89,13 +72,13 @@
       const stats=[];
       cells.forEach((c,i)=>{
         const k=headers[i]?.innerText.trim(),v=c.innerText.trim();
-        if(k&&v&&v.length<=40&&v!==title&&k.length<=45)stats.push([k,v]);
+        if(k&&!/^(action|posts|aksi|postingan)$/i.test(k)&&v&&v.length<=40&&v!==title&&k.length<=45)stats.push([k,v]);
       });
       videos.push({title:title.slice(0,160),id,stats,details:parts.filter(x=>x!==title).slice(0,10).map(x=>x.slice(0,60))});
       if(videos.length>=50)break;
     }
   }
-  const activity=lines.find(x=>/most (?:of your )?(?:viewers|followers) were active|paling aktif pada/i.test(x))?.slice(0,200);
+  const activity=lines.find(x=>/were most active|most (?:of your )?(?:viewers|followers) were active|paling aktif pada/i.test(x))?.slice(0,200);
   if(!metrics.length&&!groups.length&&!videos.length&&!activity&&!/most active times|waktu paling aktif/i.test(text))return "wait";
   let clip=null;
   const heading=all('h2,h3,div,span').find(e=>/^(most active times|waktu paling aktif|jam aktif)$/i.test(e.innerText.trim()));
@@ -113,5 +96,8 @@
       }
     }
   }
-  return {section,period,metrics,groups,videos,activity,clip};
+  const limited=section==="followers"&&/reach 100 followers|100 pengikut/i.test(text);
+  if(!state.ready){state.ready=Date.now();return "wait";}
+  if(section==="viewers"&&groups.length<3&&Date.now()-state.ready<2500)return "wait";
+  return {section,period,metrics,groups,videos,activity,limited,clip:limited?null:clip};
 })()
