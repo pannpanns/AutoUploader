@@ -1,6 +1,8 @@
 "use strict";
 
-const metricNames = ["Penayangan", "Jam tonton", "Subscriber bersih"];
+let tiktok = false;
+const youtubeNames = ["Penayangan", "Jam tonton", "Subscriber bersih"];
+let metricNames = youtubeNames;
 const sourceNames = {
   SHORTS: "Feed Shorts", YT_SEARCH: "Penelusuran YouTube", RELATED_VIDEO: "Video yang disarankan",
   SUBSCRIBER: "Fitur jelajah", EXT_URL: "Eksternal", YT_CHANNEL: "Halaman channel",
@@ -15,7 +17,7 @@ let requestId = 0, selectedMetric = 0;
 
 function periods(rows, days) {
   const map = new Map(rows.map(([date, views, minutes, gain, loss]) =>
-    [date,[views,minutes/60,gain-loss]]));
+    [date,tiktok?[views,minutes,gain]:[views,minutes/60,gain-loss]]));
   const end = Date.parse([...map.keys()].sort().pop());
   return Array.from({length:days*2}, (_,i)=>{
     const date = new Date(end-(days*2-1-i)*86400000).toISOString().slice(0,10);
@@ -116,6 +118,7 @@ function renderReport(data, days) {
     btn.onclick = ()=>selectMetric(i);
   });
   selectMetric(selectedMetric);
+  sources.parentElement.hidden = tiktok;
   const list = data.sources || [];
   const total = list.reduce((n,row)=>n+row[1],0);
   if(!total) element(sources,"p","Rincian sumber belum tersedia.");
@@ -131,15 +134,24 @@ function renderReport(data, days) {
   });
 }
 
-async function loadTraffic(){
+async function loadTraffic(choose=false){
+  choose = choose === true;
+  byId("import-actions").hidden = !tiktok;
+  metricNames = tiktok ? ["Penayangan","Suka","Komentar"] : youtubeNames;
   const id = ++requestId, days = +byId("period").value;
   byId("report").hidden = byId("stats-help").hidden = true;
-  byId("report-status").textContent = "Mengambil laporan YouTube…";
+  byId("report-status").textContent = tiktok?"Membaca laporan TikTok…":"Mengambil laporan YouTube…";
   byId("reload-stats").disabled = true;
   byId("loading-plot").hidden = false;
   byId("traffic-page").setAttribute("aria-busy","true");
   try {
-    const data = await invoke("channel_stats",{days});
+    let data;
+    if (tiktok) {
+      let report = await invoke("tiktok_stats",{choose});
+      if(id!==requestId) return;
+      if(!report) report = await invoke("tiktok_stats",{choose:false});
+      data = {name:"TikTok · File lokal",daily:Object.entries(report).map(([date,values])=>[date,...values])};
+    } else data = await invoke("channel_stats",{days});
     if(id!==requestId) return;
     if(!data.daily?.length){
       byId("report-status").textContent = data.name+" · Belum ada laporan harian.";
@@ -150,7 +162,7 @@ async function loadTraffic(){
   } catch(error){
     if(id!==requestId) return;
     byId("report-status").textContent = String(error);
-    byId("stats-help").hidden = false;
+    byId("stats-help").hidden = tiktok;
   } finally {
     if(id===requestId) {
       byId("reload-stats").disabled = false;
@@ -159,5 +171,14 @@ async function loadTraffic(){
     }
   }
 }
+const platforms = [...byId("stat-tabs").children];
+platforms.forEach((button,i)=>button.onclick=()=>{
+  if(tiktok===Boolean(i)) return;
+  tiktok=Boolean(i);
+  selectedMetric=0;
+  platforms.forEach((item,k)=>item.setAttribute("aria-pressed",String(i===k)));
+  loadTraffic();
+});
+byId("pick-report").onclick = ()=>loadTraffic(true);
 byId("stats-account").onclick = ()=>openAccount(0);
 byId("period").onchange = byId("reload-stats").onclick = loadTraffic;

@@ -1,6 +1,42 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod analytics;
+mod thumbnail;
+
+#[tauri::command]
+async fn apply_thumbnail(app: Managed<'_, Shared>, revision: u64, jpeg: String) -> Result<(), String> {
+    let (id, token) = {
+        let s = app.lock().unwrap();
+        if revision != s.file_revision || !s.connected(0) {return Err("Periksa video dan koneksi YouTube.".into())}
+        let State::Video(id,_,_) = &s.saved.states[0] else { return Err("Tunggu video diterima YouTube.".into()) };
+        (id.clone(),s.tokens[0].clone())
+    };
+    tauri::async_runtime::spawn_blocking(move || thumbnail::apply(id,token,jpeg)).await
+        .map_err(|_| "Thumbnail gagal diproses.".to_string())?
+}
+mod tiktok_report;
+
+#[tauri::command]
+async fn tiktok_stats(app: Managed<'_, Shared>, choose: bool) -> Result<Option<tiktok_report::Report>, String> {
+    let path = if choose {
+        let Some(file) = rfd::AsyncFileDialog::new().add_filter("TikTok Studio", &["csv","xlsx"]).pick_file().await else {
+            return Ok(None)
+        };
+        file.path().to_owned()
+    } else {
+        app.lock().unwrap().saved.settings.report_path.clone()
+            .ok_or("Ekspor ringkasan harian di TikTok Studio, lalu pilih file CSV atau XLSX.")?
+    };
+    let input = path.clone();
+    let data = tauri::async_runtime::spawn_blocking(move || tiktok_report::read(&input)).await
+        .map_err(|_| "Laporan tidak dapat diproses.")??;
+    if choose {
+        let mut session = app.lock().unwrap();
+        session.saved.settings.report_path = Some(path);
+        session.save();
+    }
+    Ok(Some(data))
+}
 mod oauth;
 
 #[tauri::command]
@@ -25,6 +61,7 @@ use upload::{Job, State};
 #[serde(default)]
 struct Settings {
     google: Option<PathBuf>,
+    report_path: Option<PathBuf>,
     tiktok_key: String,
     tiktok_broker: String,
     tiktok_api: bool,
@@ -479,6 +516,7 @@ fn install_update(app: Managed<'_, Shared>, handle: tauri::AppHandle) -> Result<
 fn open_resource(name: String) -> Result<(), String> {
     let url = match name.as_str() {
         "google" => "https://console.cloud.google.com/apis/library/youtube.googleapis.com",
+        "studio-stats" => "https://www.tiktok.com/tiktokstudio/analytics/overview",
         "analytics" => "https://console.cloud.google.com/apis/library/youtubeanalytics.googleapis.com",
         "google-clients" => "https://console.cloud.google.com/auth/clients",
         "tiktok" => "https://developers.tiktok.com/apps/",
@@ -519,7 +557,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
+        .invoke_handler(tauri::generate_handler![apply_thumbnail, tiktok_stats, channel_stats, snapshot, choose_video, preview_source, open_source, reset_work, send_video, copy_studio_video, reopen_studio, switch_tiktok_to_studio, check_tiktok,
             connect_google, connect_tiktok, check_update, install_update, open_resource, open_youtube])
         .run(tauri::generate_context!())
         .expect("Lintas Klip tidak dapat dimulai");

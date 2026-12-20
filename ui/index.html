@@ -8,6 +8,8 @@
     <script src="app.js" defer></script>
     <link rel="stylesheet" href="traffic.css" />
     <script src="traffic.js" defer></script>
+    <link rel="stylesheet" href="layout.css" />
+    <script src="cover.js" defer></script>
   </head>
   <body>
     <aside class="rail">
@@ -51,12 +53,20 @@
 
     <main>
       <section id="traffic-page" hidden>
-        <header class="traffic-head"><h1>Trafik YouTube</h1>
+        <header class="traffic-head"><h1>Trafik</h1>
           <select id="period" aria-label="Periode trafik"><option value="7">7 hari</option><option value="28" selected>28 hari</option><option value="90">90 hari</option></select>
           <button id="reload-stats" class="button secondary" aria-label="Muat ulang" title="Muat ulang">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 6.3"/></svg>
           </button>
         </header>
+        <div class="tabs" id="stat-tabs" role="group" aria-label="Platform trafik">
+          <button aria-pressed="true">YouTube</button>
+          <button aria-pressed="false">TikTok</button>
+        </div>
+        <div id="import-actions" hidden>
+          <button class="button secondary" data-resource="studio-stats">TikTok Studio ↗</button>
+          <button class="button primary" id="pick-report">Pilih CSV atau XLSX</button>
+        </div>
         <div id="report-message">
         <p id="report-status" role="status"></p>
         <div id="stats-help" hidden><button class="button primary" id="stats-account">Akun YouTube</button> <button class="link" data-resource="analytics">Buka YouTube Analytics API ↗</button></div>
@@ -91,7 +101,7 @@
               ></span>
               <div class="preview" id="preview-frame" aria-busy="false" hidden>
                 <video
-                  id="preview-video"
+                  id="preview-video" crossorigin="anonymous"
                   controls
                   playsinline
                   preload="metadata"
@@ -115,6 +125,14 @@
               <strong id="file-name">Seret video ke sini</strong>
               <span class="file-meta" id="file-meta">MP4, MOV, atau WebM</span>
               <button class="button secondary" id="choose">Pilih video</button>
+            </div>
+            <p class="cover-help" id="cover-help" hidden>Pilih thumbnail Shorts di aplikasi YouTube.</p>
+            <div id="cover" hidden>
+              <canvas id="cover-image" aria-label="Thumbnail pilihan" hidden></canvas>
+              <p id="cover-note" role="status"></p>
+              <button class="button secondary" id="capture">Ambil frame untuk thumbnail</button>
+              <button class="link" id="remove-cover" hidden>Hapus pilihan</button>
+              <button class="button secondary" id="retry-cover" hidden>Coba lagi thumbnail</button>
             </div>
           </section>
           <section class="destinations">
@@ -223,7 +241,7 @@
       <section id="accounts-page" hidden>
         <header class="masthead">
           <h1>Akun &amp; panduan</h1>
-          <p>Hubungkan akun melalui browser.</p>
+          
         </header>
         <div class="tabs" role="group" aria-label="Platform akun">
           <button data-account="0" aria-pressed="true">YouTube</button>
@@ -266,10 +284,11 @@
           </div>
         </article>
         <article class="guide" id="tiktok-account" hidden>
+          <p class="studio-info">Untuk unggah lewat browser, cukup masuk di <button class="link" data-resource="studio-stats">TikTok Studio ↗</button>.</p>
           <header>
             <span class="platform-logo tiktok" aria-hidden="true">♪</span>
             <div>
-              <h2>Hubungkan API TikTok</h2>
+              <h2>TikTok · Draf via API</h2>
               <p id="tiktok-auth">Belum terhubung</p>
             </div>
           </header>
@@ -318,7 +337,7 @@
           <h1>Pembaruan</h1>
         </header>
         <article class="guide update-guide">
-          <h2>Versi <span id="version"></span></h2>
+          <header><img src="logo.png" width="44" height="44" alt=""><div><h2>Lintas Klip</h2><p>Versi <span id="version"></span></p></div></header>
 
           <p id="update-note" role="status"></p>
           <div class="guide-actions">

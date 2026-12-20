@@ -105,8 +105,8 @@ function renderPlatform(index) {
   if (index === 1) {
     byId("tt-idle").hidden = state !== "Ready" || !selected;
     byId("tiktok-hint").textContent = usingTikTokApi()
-      ? "Selesaikan draf dari notifikasi TikTok."
-      : "Pilih video dan posting di TikTok Studio.";
+      ? "Pilih sampul saat menyelesaikan draf di TikTok."
+      : "Pilih video dan sampul di TikTok Studio.";
   }
   if (index === 0) {
     byId("metadata").hidden = state !== "Ready" || !selected || !model.file;
@@ -368,6 +368,7 @@ function render() {
     initial = false;
   }
   byId("version").textContent = model.version;
+  if (typeof updateCover === "function") updateCover();
   byId("update-note").textContent = model.updateNote;
   byId("update-check").disabled = model.updating || model.updateReady;
   byId("update-install").hidden = !model.updateReady;
